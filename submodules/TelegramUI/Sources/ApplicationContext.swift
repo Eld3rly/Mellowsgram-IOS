@@ -778,6 +778,11 @@ final class AuthorizedApplicationContext {
         |> deliverOnMainQueue).start(next: { [weak self] ids in
             if let strongSelf = self {
                 strongSelf.context.sharedContext.applicationBindings.clearMessageNotifications(ids)
+                strongSelf.sharedApplicationContext.mellowsgramBarkNotificationManager.markMessagesRead(
+                    accountUserId: strongSelf.context.account.peerId.id._internalGetInt64Value(),
+                    messageIds: ids,
+                    threadId: nil
+                )
             }
         })
        

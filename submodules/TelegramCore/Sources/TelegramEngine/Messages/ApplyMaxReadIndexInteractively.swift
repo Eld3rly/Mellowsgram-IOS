@@ -102,7 +102,9 @@ func _internal_applyMaxReadIndexInteractively(transaction: Transaction, stateMan
                 }
             }
         }
-    } else if !transaction.mellowsgramGhostModeReadReceiptsEnabled && (index.id.peerId.namespace == Namespaces.Peer.CloudUser || index.id.peerId.namespace == Namespaces.Peer.CloudGroup || index.id.peerId.namespace == Namespaces.Peer.CloudChannel) {
+    } else if index.id.peerId.namespace == Namespaces.Peer.CloudUser || index.id.peerId.namespace == Namespaces.Peer.CloudGroup || index.id.peerId.namespace == Namespaces.Peer.CloudChannel {
+        // This is a local notification-clear signal. Ghost Mode still suppresses
+        // the Telegram read-state synchronization in Postbox.
         stateManager.notifyAppliedIncomingReadMessages([index.id])
     }
 }

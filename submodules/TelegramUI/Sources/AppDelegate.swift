@@ -912,6 +912,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             for id in ids {
                 self.clearNotificationsManager?.append(id)
             }
+        }, clearBarkMessageNotifications: { [weak self] accountUserId, messageId, threadId in
+            guard let self else {
+                return
+            }
+            let _ = (self.sharedContextPromise.get()
+            |> take(1)
+            |> deliverOnMainQueue).start(next: { context in
+                context.mellowsgramBarkNotificationManager.markMessagesRead(
+                    accountUserId: accountUserId,
+                    messageIds: [messageId],
+                    threadId: threadId
+                )
+            })
         }, pushIdleTimerExtension: {
             let disposable = MetaDisposable()
             Queue.mainQueue().async {

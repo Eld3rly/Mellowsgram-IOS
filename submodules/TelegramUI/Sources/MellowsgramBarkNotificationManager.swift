@@ -63,6 +63,7 @@ public final class MellowsgramBarkNotificationManager {
     private static let registrationSignatureHeader = "X-Mellowsgram-Signature"
     private static let avatarSubscriptionHeader = "X-Mellowsgram-Subscription"
     private static let avatarPeerIdHeader = "X-Mellowsgram-Peer"
+    private static let pendingReadStorageKey = "mellowsgram.bark.pendingReadMarkers.v1"
 
     private struct WebPushToken: Codable {
         struct Keys: Codable {
@@ -77,6 +78,29 @@ public final class MellowsgramBarkNotificationManager {
     private struct UploadedAvatarState: Codable {
         let digest: String
         let timestamp: TimeInterval
+    }
+
+    private struct PendingReadMarker: Codable {
+        let accountUserId: String
+        let peerType: String
+        let peerId: String
+        let threadId: String?
+        var maxId: Int32
+        var queuedAt: TimeInterval
+
+        var key: String {
+            return "\(self.accountUserId):\(self.peerType):\(self.peerId):\(self.threadId ?? "all")"
+        }
+
+        var requestBody: [String: Any] {
+            return [
+                "accountUserId": self.accountUserId,
+                "peerType": self.peerType,
+                "peerId": self.peerId,
+                "threadId": self.threadId.map { $0 as Any } ?? NSNull(),
+                "maxId": self.maxId
+            ]
+        }
     }
 
     private let activeAccountsDisposable = MetaDisposable()
@@ -124,12 +148,18 @@ public final class MellowsgramBarkNotificationManager {
     private var lastAvatarScanTimestamp: TimeInterval = 0.0
     private var remainingAvatarPeerBudget = 0
     private var isAppActive = UIApplication.shared.applicationState == .active
+    private var pendingReadMarkers: [String: PendingReadMarker] = [:]
+    private var isSendingReadMarker = false
 
     public init(
         accountManager: AccountManager<TelegramAccountManagerTypes>,
         activeAccounts: Signal<(primary: AccountContext?, accounts: [(AccountRecordId, AccountContext, Int32)], currentAuth: UnauthorizedAccount?), NoError>,
         applicationIsActive: Signal<Bool, NoError>
     ) {
+        if let data = UserDefaults.standard.data(forKey: Self.pendingReadStorageKey),
+           let markers = try? JSONDecoder().decode([String: PendingReadMarker].self, from: data) {
+            self.pendingReadMarkers = markers.filter { Date().timeIntervalSince1970 - $0.value.queuedAt < 30.0 * 24.0 * 60.0 * 60.0 }
+        }
         Self.removeLegacyLocalNotifications()
         MellowsgramBadgeRuntime.shared.refresh()
 
@@ -156,6 +186,8 @@ public final class MellowsgramBarkNotificationManager {
                 self.reconcileGeneration &+= 1
             }
             if wasEnabled && !isEnabled {
+                self.pendingReadMarkers.removeAll()
+                self.persistPendingReadMarkers()
                 let disableGeneration = self.reconcileGeneration
                 self.reconcileDisposable.set(nil)
                 self.reconcileTimer?.invalidate()
@@ -411,7 +443,14 @@ public final class MellowsgramBarkNotificationManager {
                 .sorted()
             Logger.shared.log("MellowsgramBark", "Telegram Web Push registered for \(registeredIds.count)/\(desiredAccountIds.count) accounts")
             let liveContainerNotificationLinks = mellowsgramIsRunningInLiveContainer()
-            self.updateRelayClientRegistration(active: !registeredIds.isEmpty, token: token, liveContainerNotificationLinks: liveContainerNotificationLinks, generation: generation) { [weak self] success in
+            let registeredAccountUserIds = self.accounts.compactMap { entry -> String? in
+                let (accountId, context) = entry
+                guard registeredIds.contains(accountId.int64) else {
+                    return nil
+                }
+                return String(context.account.peerId.id._internalGetInt64Value())
+            }.sorted()
+            self.updateRelayClientRegistration(active: !registeredIds.isEmpty, token: token, liveContainerNotificationLinks: liveContainerNotificationLinks, accountUserIds: registeredAccountUserIds, generation: generation) { [weak self] success in
                 guard let self, generation == self.reconcileGeneration else {
                     return
                 }
@@ -475,6 +514,7 @@ public final class MellowsgramBarkNotificationManager {
         self.avatarAuthSecret = relayCredentials?.authSecret
         guard self.foregroundPresenceURL?.absoluteString != updatedURL?.absoluteString else {
             self.foregroundPresenceAuthSecret = relayCredentials?.authSecret
+            self.flushPendingReadMarkers()
             return
         }
         if let currentURL = self.foregroundPresenceURL {
@@ -482,6 +522,7 @@ public final class MellowsgramBarkNotificationManager {
         }
         self.foregroundPresenceURL = updatedURL
         self.foregroundPresenceAuthSecret = relayCredentials?.authSecret
+        self.flushPendingReadMarkers()
         if self.isAppActive {
             self.sendForegroundPresence(active: true)
             self.startForegroundPresenceTimer()
@@ -501,6 +542,7 @@ public final class MellowsgramBarkNotificationManager {
             // failure cannot leave the relay with an expired presence entry.
             if value {
                 self.sendForegroundPresence(active: true)
+                self.flushPendingReadMarkers()
             }
             return
         }
@@ -510,12 +552,114 @@ public final class MellowsgramBarkNotificationManager {
         self.sendForegroundPresence(active: value)
         if value {
             MellowsgramBadgeRuntime.shared.refresh()
+            self.flushPendingReadMarkers()
             self.startForegroundPresenceTimer()
             self.syncAvatarCache()
             self.startAvatarRefreshTimer()
         } else {
             self.stopAvatarSync()
         }
+    }
+
+    func markMessagesRead(accountUserId: Int64, messageIds: [EngineMessage.Id], threadId: Int64?) {
+        guard accountUserId > 0,
+              (threadId ?? 1) > 0,
+              self.globalSettings.bool(for: .barkNotificationsEnabled),
+              !MellowsgramBarkCredentialStore.deviceKey.isEmpty else {
+            return
+        }
+        let now = Date().timeIntervalSince1970
+        for id in messageIds where id.namespace == Namespaces.Message.Cloud && id.id > 0 {
+            let peerType: String
+            switch id.peerId.namespace {
+            case Namespaces.Peer.CloudUser:
+                peerType = "user"
+            case Namespaces.Peer.CloudGroup:
+                peerType = "group"
+            case Namespaces.Peer.CloudChannel:
+                peerType = "channel"
+            default:
+                continue
+            }
+            let peerId = id.peerId.id._internalGetInt64Value()
+            guard peerId > 0 else {
+                continue
+            }
+            var marker = PendingReadMarker(
+                accountUserId: String(accountUserId),
+                peerType: peerType,
+                peerId: String(peerId),
+                threadId: threadId.map { String($0) },
+                maxId: id.id,
+                queuedAt: now
+            )
+            if let current = self.pendingReadMarkers[marker.key] {
+                marker.maxId = max(current.maxId, marker.maxId)
+            }
+            self.pendingReadMarkers[marker.key] = marker
+        }
+        if self.pendingReadMarkers.count > 128 {
+            let oldest = self.pendingReadMarkers.values.sorted { $0.queuedAt < $1.queuedAt }
+            for marker in oldest.prefix(self.pendingReadMarkers.count - 128) {
+                self.pendingReadMarkers.removeValue(forKey: marker.key)
+            }
+        }
+        self.persistPendingReadMarkers()
+        self.flushPendingReadMarkers()
+    }
+
+    private func persistPendingReadMarkers() {
+        if self.pendingReadMarkers.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.pendingReadStorageKey)
+        } else if let data = try? JSONEncoder().encode(self.pendingReadMarkers) {
+            UserDefaults.standard.set(data, forKey: Self.pendingReadStorageKey)
+        }
+    }
+
+    private func flushPendingReadMarkers() {
+        guard !self.isSendingReadMarker,
+              self.globalSettings.bool(for: .barkNotificationsEnabled),
+              !MellowsgramBarkCredentialStore.deviceKey.isEmpty,
+              let marker = self.pendingReadMarkers.values.first,
+              let url = self.foregroundPresenceURL,
+              let authSecret = self.foregroundPresenceAuthSecret,
+              let route = url.pathComponents.last else {
+            return
+        }
+        let body = (try? JSONSerialization.data(withJSONObject: [
+            "active": self.isAppActive,
+            "read": marker.requestBody
+        ])) ?? Data()
+        guard !body.isEmpty else {
+            return
+        }
+        let timestamp = String(Int64(Date().timeIntervalSince1970 * 1000.0))
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5.0)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(Self.registrationClientHeader, forHTTPHeaderField: "X-Mellowsgram-Client")
+        request.setValue(timestamp, forHTTPHeaderField: Self.registrationTimestampHeader)
+        request.setValue(Self.requestSignature(method: "POST", path: "/presence/\(Self.sha256(Data(route.utf8)))", route: route, timestamp: timestamp, body: body, authSecret: authSecret), forHTTPHeaderField: Self.registrationSignatureHeader)
+        self.isSendingReadMarker = true
+        URLSession.shared.dataTask(with: request) { [weak self] _, response, _ in
+            let success = (response as? HTTPURLResponse).map { (200 ..< 300).contains($0.statusCode) } ?? false
+            DispatchQueue.main.async {
+                guard let self else {
+                    return
+                }
+                self.isSendingReadMarker = false
+                if success && self.foregroundPresenceURL == url {
+                    if let current = self.pendingReadMarkers[marker.key], current.maxId <= marker.maxId {
+                        self.pendingReadMarkers.removeValue(forKey: marker.key)
+                        self.persistPendingReadMarkers()
+                    }
+                }
+                if success || self.foregroundPresenceURL != url {
+                    self.flushPendingReadMarkers()
+                }
+            }
+        }.resume()
     }
 
     private func startAvatarRefreshTimer() {
@@ -855,6 +999,7 @@ public final class MellowsgramBarkNotificationManager {
         }
         let timer = SwiftSignalKit.Timer(timeout: Self.foregroundPresenceInterval, repeat: true, completion: { [weak self] in
             self?.sendForegroundPresence(active: true)
+            self?.flushPendingReadMarkers()
         }, queue: .mainQueue())
         self.foregroundPresenceTimer = timer
         timer.start()
@@ -883,7 +1028,7 @@ public final class MellowsgramBarkNotificationManager {
         URLSession.shared.dataTask(with: request).resume()
     }
 
-    private func updateRelayClientRegistration(active: Bool, token: Data, liveContainerNotificationLinks: Bool = false, generation: UInt64? = nil, completion: ((Bool) -> Void)? = nil) {
+    private func updateRelayClientRegistration(active: Bool, token: Data, liveContainerNotificationLinks: Bool = false, accountUserIds: [String] = [], generation: UInt64? = nil, completion: ((Bool) -> Void)? = nil) {
         if let generation, generation != self.reconcileGeneration {
             completion?(false)
             return
@@ -903,7 +1048,8 @@ public final class MellowsgramBarkNotificationManager {
         if active {
             body = (try? JSONSerialization.data(withJSONObject: [
                 "liveContainer": liveContainerNotificationLinks,
-                "bundleId": "com.mellowsgram.ios"
+                "bundleId": "com.mellowsgram.ios",
+                "accountUserIds": accountUserIds
             ], options: [])) ?? Data()
         } else {
             body = Data()

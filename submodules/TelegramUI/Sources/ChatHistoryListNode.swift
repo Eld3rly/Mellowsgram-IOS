@@ -2724,6 +2724,13 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 case .peer, .replyThread:
                     if !strongSelf.context.sharedContext.immediateExperimentalUISettings.skipReadHistory && !strongSelf.context.account.isSupportUser {
                         strongSelf.context.applyMaxReadIndex(for: strongSelf.chatLocation, contextHolder: strongSelf.chatLocationContextHolder, messageIndex: messageIndex)
+                        if case let .replyThread(thread) = strongSelf.chatLocation {
+                            strongSelf.context.sharedContext.applicationBindings.clearBarkMessageNotifications(
+                                strongSelf.context.account.peerId.id._internalGetInt64Value(),
+                                messageIndex.id,
+                                thread.threadId
+                            )
+                        }
                     }
                 case .customChatContents:
                     break

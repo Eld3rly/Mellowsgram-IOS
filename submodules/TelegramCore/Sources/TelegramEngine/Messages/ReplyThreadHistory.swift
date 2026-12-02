@@ -388,6 +388,12 @@ private class ReplyThreadHistoryContextImpl {
                 }
             }
 
+            // The thread's local read state is already updated above. Do not
+            // send readDiscussion/readSavedHistory while Ghost Mode is active.
+            if strongSelf.account.postbox.mellowsgramGhostModeReadReceiptsEnabled {
+                return
+            }
+
             if let subPeerId {
                 let signal = strongSelf.account.network.request(Api.functions.messages.readSavedHistory(parentPeer: inputPeer, peer: subPeerId, maxId: messageIndex.id.id))
                 |> `catch` { _ -> Signal<Api.Bool, NoError> in
