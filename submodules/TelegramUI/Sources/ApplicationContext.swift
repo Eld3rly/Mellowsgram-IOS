@@ -175,8 +175,7 @@ final class AuthorizedApplicationContext {
         // `context.isPremium` is the stored account peer's from the context's creation (`AccountInitialData.premium`), so
         // under `news_feed = premium` a Premium account's tab bar is built with News, not given it once the peer is read.
         self.showNewsTab = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
-        // Before the root controller: its chat list comes from the factory, which follows this decision.
-        let _ = context.sharedContextImpl.latchChatListV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
+        // Mellowsgram's chat-list controls and badge rendering are implemented in ChatListControllerImpl.
         // Before the root controller too: its Settings tab follows this decision.
         let _ = context.sharedContextImpl.latchSettingsV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
         
