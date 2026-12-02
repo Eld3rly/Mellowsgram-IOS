@@ -28,6 +28,7 @@ enum SettingsDestination {
     case edit
     case proxy
     case profile
+    case mellowsgram
     case stories
     case savedMessages
     case recentCalls
@@ -140,6 +141,8 @@ extension SettingsScreen {
                     self?.push(controller)
                 })
             }
+        case .mellowsgram:
+            self.push(mellowsgramSettingsController(context: context))
         case .stories:
             self.trimPush(PeerInfoStoryGridScreen(context: context, peerId: context.account.peerId, scope: .saved))
         case .savedMessages:

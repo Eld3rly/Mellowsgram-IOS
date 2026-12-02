@@ -167,6 +167,15 @@ enum SettingsRowBuilder {
                     cardRows.append(ProfileScreenComponent.disclosureRow(id: id, icon: botIcons[bot.peer.id] ?? UIImage(), title: bot.shortName, value: .none, titleBadge: titleBadge, rowsContext: c, contents: &contents))
                 case .myProfile:
                     cardRows.append(disclosure("myProfile", icon: PresentationResourcesSettings.myProfile, title: strings.Settings_MyProfile, destination: .profile))
+                case .mellowsgram:
+                    let artwork = UIImage(bundleImageName: "MellowsgramIcon") ?? UIImage(bundleImageName: "Mellowsgram/MellowsgramIcon")
+                    let icon: UIImage?
+                    if let artwork, let cgImage = artwork.cgImage, cgImage.width > 0 {
+                        icon = UIImage(cgImage: cgImage, scale: CGFloat(cgImage.width) / 30.0, orientation: artwork.imageOrientation)
+                    } else {
+                        icon = PresentationResourcesSettings.effects
+                    }
+                    cardRows.append(disclosure("mellowsgram", icon: icon, title: "Mellowsgram", destination: .mellowsgram))
                 case let .wallet(showsBalance):
                     let value: ProfileDisclosureRowContent.Value
                     if showsBalance, let balance = data.globalSettings?.walletBalance {
