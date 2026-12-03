@@ -7,6 +7,16 @@ on:
   push:
     branches: [indev]
   workflow_dispatch:
+    inputs:
+      target:
+        description: Build target
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - simulator
+          - device
 
 permissions:
   contents: read
@@ -23,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [simulator, device]
+        target: ${{ fromJSON(inputs.target == 'simulator' && '["simulator"]' || inputs.target == 'device' && '["device"]' || '["simulator","device"]') }}
 
     steps:
       - name: Checkout source and submodules
