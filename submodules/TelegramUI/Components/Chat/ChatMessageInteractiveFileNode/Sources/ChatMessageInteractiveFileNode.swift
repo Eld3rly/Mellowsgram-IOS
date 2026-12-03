@@ -873,13 +873,13 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                 let textFont = arguments.presentationData.messageFont
                 var textString: NSAttributedString?
                 var updatedAudioTranscriptionState: AudioTranscriptionButtonComponent.TranscriptionState?
+                let useAppleTranscription = MellowsgramGlobalSettingsRuntime.shared.value(for: .transcriptionService) == "apple" || (!arguments.associatedData.isPremium && !LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId))
                 
                 var displayTranscribe = false
                 if Namespaces.Message.allNonRegular.contains(arguments.message.id.namespace) {
                     displayTranscribe = false
                 } else if !isViewOnceMessage && !arguments.presentationData.isPreview {
                     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: arguments.context.currentAppConfiguration.with { $0 })
-                    let useAppleTranscription = MellowsgramGlobalSettingsRuntime.shared.value(for: .transcriptionService) == "apple" || (!arguments.associatedData.isPremium && !LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId))
                     if arguments.message.id.peerId.namespace == Namespaces.Peer.SecretChat {
                         displayTranscribe = useAppleTranscription || (LocalMessageTranscription.isEnabled(context: arguments.context, peerId: arguments.message.id.peerId) && LocalMessageTranscription.fitsOnDevice(EngineMessage(arguments.message)))
                     } else if useAppleTranscription || arguments.associatedData.isPremium || arguments.associatedData.alwaysDisplayTranscribeButton.providedByGroupBoost {
