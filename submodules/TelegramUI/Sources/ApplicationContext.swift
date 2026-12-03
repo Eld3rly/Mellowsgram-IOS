@@ -172,9 +172,10 @@ final class AuthorizedApplicationContext {
 
         self.showCallsTab = showCallsTab
         self.showContactsTab = showContactsTab
-        // `context.isPremium` is the stored account peer's from the context's creation (`AccountInitialData.premium`), so
-        // under `news_feed = premium` a Premium account's tab bar is built with News, not given it once the peer is read.
+        // The server gate still controls whether News is available. The Mellowsgram preference only hides an
+        // available News tab; it does not request a feed for an account that the server has not enabled.
         self.showNewsTab = isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: context.isPremium)
+            && MellowsgramGlobalSettingsRuntime.shared.bool(for: .showNewsTab)
         // Mellowsgram's chat-list controls and badge rendering are implemented in ChatListControllerImpl.
         // Before the root controller too: its Settings tab follows this decision.
         let _ = context.sharedContextImpl.latchSettingsV2(appConfiguration: context.currentAppConfiguration.with { $0 }, accountId: context.account.id)
@@ -849,9 +850,9 @@ final class AuthorizedApplicationContext {
             return peer?.isPremium ?? false
         }
         |> distinctUntilChanged
-        self.showNewsTabDisposable = (combineLatest(context.appConfiguration, isPremiumSignal)
-        |> map { appConfiguration, isPremium -> Bool in
-            return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isPremium)
+        self.showNewsTabDisposable = (combineLatest(context.appConfiguration, isPremiumSignal, mellowsgramGlobalSettings(accountManager: context.sharedContext.accountManager))
+        |> map { appConfiguration, isPremium, settings -> Bool in
+            return isNewsFeedEnabled(appConfiguration: appConfiguration, isPremium: isPremium) && settings.bool(for: .showNewsTab)
         }
         |> distinctUntilChanged
         |> deliverOnMainQueue).start(next: { [weak self] value in

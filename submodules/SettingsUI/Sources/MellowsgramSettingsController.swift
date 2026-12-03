@@ -125,7 +125,7 @@ private extension MellowsgramGlobalSettingKey {
     var mellowsgramCategory: MellowsgramSettingsCategory {
         switch self {
         case .appFont, .accountColorsSaturation, .stickerSize, .showStickerTimestamp, .wideChannelPosts, .channelBottomPanel,
-             .showTabNames, .searchButton, .wideTabBar, .showContactsTab, .showCallsTab,
+             .showTabNames, .searchButton, .wideTabBar, .showContactsTab, .showCallsTab, .showNewsTab,
              .foldersAtBottom, .hideAllChats, .smallerFolderSpacing, .allChatsTitle, .openLastFolder,
              .compactChatList, .compactMessagePreview, .chatListSwipeOptions, .swipeToDeleteChat,
              .hideStories, .disableSwipeToRecordStory, .askBeforeViewingStories, .repostToStory:
@@ -158,7 +158,7 @@ private extension MellowsgramGlobalSettingKey {
             return mellowsgramText("Colors & Stickers", "Цвета и стикеры", languageCode: languageCode)
         case .wideChannelPosts, .channelBottomPanel:
             return mellowsgramText("Channels", "Каналы", languageCode: languageCode)
-        case .showContactsTab, .showCallsTab, .showTabNames, .searchButton, .wideTabBar:
+        case .showContactsTab, .showCallsTab, .showNewsTab, .showTabNames, .searchButton, .wideTabBar:
             return mellowsgramText("Tab Bar", "Панель вкладок", languageCode: languageCode)
         case .foldersAtBottom, .hideAllChats, .smallerFolderSpacing, .allChatsTitle, .openLastFolder:
             return mellowsgramText("Chat Folders", "Папки чатов", languageCode: languageCode)
@@ -218,6 +218,7 @@ private extension MellowsgramGlobalSettingKey {
         case .hideTabBar: return mellowsgramText("Hide Tab Bar", "Скрыть панель вкладок", languageCode: languageCode)
         case .showContactsTab: return mellowsgramText("Show Contacts Tab", "Показывать вкладку контактов", languageCode: languageCode)
         case .showCallsTab: return mellowsgramText("Show Calls Tab", "Показывать вкладку звонков", languageCode: languageCode)
+        case .showNewsTab: return mellowsgramText("Show News Tab", "Показывать вкладку новостей", languageCode: languageCode)
         case .showTabNames: return mellowsgramText("Show Tab Names", "Показывать названия вкладок", languageCode: languageCode)
         case .searchButton: return mellowsgramText("Search Button", "Кнопка поиска", languageCode: languageCode)
         case .wideTabBar: return mellowsgramText("Wide Tab Bar", "Растянуть панель вкладок", languageCode: languageCode)

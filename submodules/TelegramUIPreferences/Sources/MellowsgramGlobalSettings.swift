@@ -61,6 +61,7 @@ public enum MellowsgramGlobalSettingKey: String, CaseIterable {
     case channelBottomPanel
     case showContactsTab
     case showCallsTab
+    case showNewsTab
     case showTabNames
     case searchButton
     case wideTabBar
@@ -147,7 +148,7 @@ public enum MellowsgramGlobalSettingKey: String, CaseIterable {
         case .outgoingPhotoQuality:
             return "100"
         case .showStickerTimestamp, .channelBottomPanel,
-             .showTabNames, .searchButton, .showContactsTab, .showCallsTab,
+             .showTabNames, .searchButton, .showContactsTab, .showCallsTab, .showNewsTab,
              .chatListSwipeOptions, .swipeToDeleteChat,
              .showProfileId, .showDataCenter, .showRegistrationDate, .showChatCreationDate,
              .callConfirmation, .hidePhoneInSettings,

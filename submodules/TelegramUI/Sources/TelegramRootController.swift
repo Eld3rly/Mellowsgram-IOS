@@ -81,7 +81,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     public var rootTabController: TabBarController?
     
     private var contactsTabController: ContactsController?
-    public var contactsController: ContactsController?
     private weak var pushedContactsController: ContactsController?
     public var callListController: CallListController?
     public var chatListController: ChatListController?
@@ -157,8 +156,8 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
     }
     
     public func getContactsController() -> ViewController? {
-        if let contactsController = self.contactsController, let rootTabController = self.rootTabController, rootTabController.controllers.contains(where: { $0 === contactsController }) {
-            return contactsController
+        if let contactsTabController = self.contactsTabController, let rootTabController = self.rootTabController, rootTabController.controllers.contains(where: { $0 === contactsTabController }) {
+            return contactsTabController
         }
         return self.pushedContactsController
     }
@@ -229,18 +228,13 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if !self.presentationData.reduceMotion {
             contactsTabController.tabBarItem.animationName = "TabContacts"
         }
+        contactsTabController.switchToChatsController = { [weak self] in
+            self?.openChatsController(activateSearch: false)
+        }
         // Created even when hidden, like the calls tab: `updateRootControllers` shows and hides it.
         let newsController = NewsScreen(context: self.context)
         
         var controllers: [ViewController] = []
-        
-        let contactsController = ContactsController(context: self.context)
-        contactsController.switchToChatsController = {  [weak self] in
-            self?.openChatsController(activateSearch: false)
-        }
-        if !showNewsTab {
-            controllers.append(contactsController)
-        }
         
         if showCallsTab {
             controllers.append(callListController)
@@ -285,7 +279,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
         tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
         
-        self.contactsController = contactsController
         self.callListController = callListController
         self.contactsTabController = contactsTabController
         self.newsController = newsController
@@ -300,9 +293,6 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             return
         }
         var controllers: [ViewController] = []
-        if !showNewsTab {
-            controllers.append(self.contactsController!)
-        }
         if showCallsTab {
             controllers.append(self.callListController!)
         }
