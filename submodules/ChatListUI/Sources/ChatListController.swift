@@ -558,10 +558,6 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     return
                 }
 
-                let animation: LottieAnimationComponent.AnimationItem?
-                let colors: [String: UIColor]
-                let progressValue: Double?
-
                 switch state {
                 case .downloading:
                     strongSelf.hasDownloads = true
