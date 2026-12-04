@@ -910,7 +910,9 @@ private final class MellowsgramPercentageSliderItem: ListViewItem, ItemListItem 
         case .global(.outgoingPhotoQuality):
             return 152.0
         case .deletedMessageOpacity:
-            return 180.0
+            // The two native chat rows occupy about 104 pt. Keeping the old
+            // 180 pt reservation left an empty block below the conversation.
+            return 112.0
         default:
             return 0.0
         }

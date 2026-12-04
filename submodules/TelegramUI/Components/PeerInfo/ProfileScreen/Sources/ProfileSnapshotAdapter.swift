@@ -258,10 +258,11 @@ extension ProfileSnapshot {
             }
         }
         if isMyProfile && user.id == context.account.peerId {
-            // My Profile (slice 7b, O §2-§4): the constant "online", no buttons, no contact rows, the rows' own menus;
-            // nothing to report. Edit mode is Task 3's.
+            // Use the same server-backed presence as the legacy profile. The
+            // account's locally synthesized online presence is filtered by
+            // PeerInfoData while the real status is being refreshed.
             self.isMyProfile = true
-            self.statusText = strings.Presence_online
+            self.statusText = statusText
             self.buttons = []
             self.headerHasMore = false
             self.canReport = false

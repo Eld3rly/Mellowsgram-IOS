@@ -50,6 +50,7 @@ enum InfoSection: Int, CaseIterable {
     case balances
     case permissions
     case peerInfoTrailing
+    case mellowsgramDetails
     case peerSettings
     case peerMembers
     case channelMonoforum
@@ -948,7 +949,7 @@ func infoItems(
             peerIdText = String(secretChat.id.id._internalGetInt64Value())
         }
         if MellowsgramGlobalSettingsRuntime.shared.bool(for: .showProfileId) {
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: 9200, context: context, label: "ID", text: peerIdText, action: nil, requestLayout: { _ in
+            items[.mellowsgramDetails]!.append(PeerInfoScreenLabeledValueItem(id: 9200, context: context, label: "ID", text: peerIdText, action: nil, requestLayout: { _ in
                 interaction.requestLayout(false)
             }))
         }
@@ -958,7 +959,7 @@ func infoItems(
             let languageCode = presentationData.strings.primaryComponent.languageCode
             let label = mellowsgramLocalizedString(english: "DC", russian: "ДЦ", languageCode: languageCode)
             let value = mellowsgramLocalizedString(english: "DC", russian: "ДЦ", languageCode: languageCode).lowercased() + ": \(resource.datacenterId)"
-            items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: 9201, context: context, label: label, text: value, action: nil, requestLayout: { _ in
+            items[.mellowsgramDetails]!.append(PeerInfoScreenLabeledValueItem(id: 9201, context: context, label: label, text: value, action: nil, requestLayout: { _ in
                 interaction.requestLayout(false)
             }))
         }
@@ -983,7 +984,7 @@ func infoItems(
                 formatter.timeStyle = .none
                 let dateText = formatter.string(from: Date(timeIntervalSince1970: TimeInterval(creationDate)))
                 let label = mellowsgramLocalizedString(english: "Chat creation date", russian: "Дата создания чата", languageCode: presentationData.strings.primaryComponent.languageCode)
-                items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: 9203, context: context, label: label, text: dateText, action: nil, requestLayout: { _ in
+                items[.mellowsgramDetails]!.append(PeerInfoScreenLabeledValueItem(id: 9203, context: context, label: label, text: dateText, action: nil, requestLayout: { _ in
                     interaction.requestLayout(false)
                 }))
             }

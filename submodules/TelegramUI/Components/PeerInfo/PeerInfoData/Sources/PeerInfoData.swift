@@ -1154,6 +1154,7 @@ public func peerInfoScreenData(
     /// true: tabs wait for a story list never cached (today's screen); false: it reads as no stories (v2).
     waitsForUncachedStories: Bool
 ) -> Signal<PeerInfoScreenData, NoError> {
+    let didRefreshOwnPresence = Atomic<Bool>(value: false)
     return peerInfoScreenInputData(context: context, peerId: peerId, isSettings: isSettings)
     |> mapToSignal { inputData -> Signal<PeerInfoScreenData, NoError> in
         let wasUpgradedGroup = Atomic<Bool?>(value: nil)
@@ -1250,6 +1251,9 @@ public func peerInfoScreenData(
                 case support
             }
             let status = Signal<PeerInfoStatusData?, NoError> { subscriber in
+                if isMyProfile && userPeerId == context.account.peerId && !didRefreshOwnPresence.swap(true) {
+                    let _ = context.account.refreshMellowsgramOwnPresence().start()
+                }
                 class Manager {
                     var currentValue: TelegramUserPresence? = nil
                     var updateManager: QueueLocalObject<PeerPresenceStatusManager>? = nil
@@ -1289,6 +1293,13 @@ public func peerInfoScreenData(
                         return .bot(subscriberCount: user.subscriberCount)
                     }
                     guard let presence = view.peerPresences[userPeerId] as? TelegramUserPresence else {
+                        return .none
+                    }
+                    // Account initialization inserts this sentinel for its own
+                    // peer. It is local bookkeeping, not a Telegram status.
+                    if isMyProfile && userPeerId == context.account.peerId,
+                       case let .present(until) = presence.status,
+                       until == Int32.max - 1 {
                         return .none
                     }
                     return .presence(presence)

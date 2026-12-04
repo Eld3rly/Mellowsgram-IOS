@@ -1320,6 +1320,24 @@ public class Account {
     public var mellowsgramGhostModeOnlinePresence: Signal<Bool, NoError> {
         return self.postbox.mellowsgramGhostModeOnlinePresence
     }
+
+    /// Fetch the account's own status instead of relying on the synthetic
+    /// always-online presence inserted while the account is initialized.
+    public func refreshMellowsgramOwnPresence() -> Signal<Void, NoError> {
+        return self.network.request(Api.functions.users.getUsers(id: [.inputUserSelf]))
+        |> mapToSignal { [weak self] users -> Signal<Void, MTRpcError> in
+            guard let self, !users.isEmpty else {
+                return .complete()
+            }
+            return self.postbox.transaction { transaction -> Void in
+                updatePeerPresences(transaction: transaction, accountPeerId: self.peerId, peerPresences: Dictionary(uniqueKeysWithValues: users.map { ($0.peerId, $0) }))
+            }
+            |> castError(MTRpcError.self)
+        }
+        |> `catch` { _ -> Signal<Void, NoError> in
+            return .complete()
+        }
+    }
     public var mellowsgramSettingsSignal: Signal<MellowsgramSettings, NoError> {
         return mellowsgramSettings(postbox: self.postbox)
     }
