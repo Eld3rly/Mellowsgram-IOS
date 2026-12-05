@@ -72,6 +72,7 @@ public final class SharedWakeupManager {
     
     private var inForeground: Bool = false
     private var hasActiveAudioSession: Bool = false
+    private var pendingCallAudioHandoffTask: Bool = false
     private var activeExplicitExtensionTimer: SwiftSignalKit.Timer?
     private var activeExplicitExtensionTask: UIBackgroundTaskIdentifier?
     private var allowBackgroundTimeExtensionDeadline: Double?
@@ -152,6 +153,7 @@ public final class SharedWakeupManager {
             }
             strongSelf.inForeground = value
             if value {
+                strongSelf.pendingCallAudioHandoffTask = false
                 strongSelf.activeExplicitExtensionTimer?.invalidate()
                 strongSelf.activeExplicitExtensionTimer = nil
                 if let activeExplicitExtensionTask = strongSelf.activeExplicitExtensionTask {
@@ -176,6 +178,11 @@ public final class SharedWakeupManager {
         |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             guard let strongSelf = self else {
                 return
+            }
+            if !strongSelf.inForeground && strongSelf.hasActiveAudioSession && !value {
+                strongSelf.pendingCallAudioHandoffTask = true
+            } else if value {
+                strongSelf.pendingCallAudioHandoffTask = false
             }
             strongSelf.hasActiveAudioSession = value
             strongSelf.checkTasks()
@@ -998,6 +1005,10 @@ public final class SharedWakeupManager {
     
     func checkTasks() {
         var hasTasksForBackgroundExtension = false
+        let hasActiveCall = self.accountsAndTasks.contains(where: { $0.2.activeCalls })
+        if !hasActiveCall {
+            self.pendingCallAudioHandoffTask = false
+        }
         
         var pendingMessageCount = 0
         for (_, _, tasks) in self.accountsAndTasks {
@@ -1041,7 +1052,7 @@ public final class SharedWakeupManager {
                 hasTasksForBackgroundExtension = true
             }
             
-            let canBeginBackgroundExtensionTasks = self.allowBackgroundTimeExtensionDeadline.flatMap({ CFAbsoluteTimeGetCurrent() < $0 }) ?? false
+            let canBeginBackgroundExtensionTasks = (self.allowBackgroundTimeExtensionDeadline.flatMap({ CFAbsoluteTimeGetCurrent() < $0 }) ?? false) || (hasActiveCall && self.pendingCallAudioHandoffTask)
             if hasTasksForBackgroundExtension {
                 if canBeginBackgroundExtensionTasks {
                     var endTaskId: UIBackgroundTaskIdentifier?
@@ -1077,6 +1088,7 @@ public final class SharedWakeupManager {
                         if let taskId = self.beginBackgroundTask("background-wakeup", {
                             handleExpiration()
                         }) {
+                            self.pendingCallAudioHandoffTask = false
                             actualTaskId = taskId
                             let timer = SwiftSignalKit.Timer(timeout: min(30.0, max(0.0, self.backgroundTimeRemaining() - 5.0)), repeat: false, completion: {
                                 handleExpiration()
