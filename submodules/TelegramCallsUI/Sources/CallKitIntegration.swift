@@ -28,7 +28,7 @@ public final class CallKitIntegration {
     }
     
     private let audioSessionActivePromise = ValuePromise<Bool>(false, ignoreRepeated: true)
-    var audioSessionActive: Signal<Bool, NoError> {
+    public var audioSessionActive: Signal<Bool, NoError> {
         return self.audioSessionActivePromise.get()
     }
     

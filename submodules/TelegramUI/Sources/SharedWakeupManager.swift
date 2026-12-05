@@ -999,18 +999,16 @@ public final class SharedWakeupManager {
     func checkTasks() {
         var hasTasksForBackgroundExtension = false
         
-        var hasActiveCalls = false
         var pendingMessageCount = 0
         for (_, _, tasks) in self.accountsAndTasks {
-            if tasks.activeCalls {
-                hasActiveCalls = true
-            }
             pendingMessageCount += tasks.importantTasks.pendingMessageCount
         }
         
         var endTaskAfterTransactionsComplete: UIBackgroundTaskIdentifier?
         
-        if self.inForeground || self.hasActiveAudioSession || hasActiveCalls {
+        // A call can exist before CallKit (or the managed session) activates audio. Keep a
+        // finite background task during that gap; the call's audio session takes over once live.
+        if self.inForeground || self.hasActiveAudioSession {
             if let (completion, timer) = self.currentExternalCompletion {
                 self.currentExternalCompletion = nil
                 completion()
@@ -1151,7 +1149,8 @@ public final class SharedWakeupManager {
     
     private func updateAccounts(hasTasks: Bool, endTaskAfterTransactionsComplete: UIBackgroundTaskIdentifier?) {
         let hasBackgroundLocationTask = self.accountsAndTasks.contains(where: { $0.2.backgroundLocation })
-        if self.inForeground || self.hasActiveAudioSession || self.isInBackgroundExtension || self.backgroundProcessingTaskId != nil || self.backgroundStoryProcessingTaskId != nil || hasBackgroundLocationTask || (hasTasks && self.currentExternalCompletion != nil) || self.activeExplicitExtensionTimer != nil || self.silenceAudioRenderer != nil {
+        let hasActiveCall = self.accountsAndTasks.contains(where: { $0.2.activeCalls })
+        if self.inForeground || self.hasActiveAudioSession || hasActiveCall || self.isInBackgroundExtension || self.backgroundProcessingTaskId != nil || self.backgroundStoryProcessingTaskId != nil || hasBackgroundLocationTask || (hasTasks && self.currentExternalCompletion != nil) || self.activeExplicitExtensionTimer != nil || self.silenceAudioRenderer != nil {
             Logger.shared.log("Wakeup", "enableBeginTransactions: true (active)")
             
             for (account, primary, tasks) in self.accountsAndTasks {
@@ -1162,7 +1161,7 @@ public final class SharedWakeupManager {
                 } else {
                     account.shouldBeServiceTaskMaster.set(.single(.never))
                 }
-                account.shouldExplicitelyKeepWorkerConnections.set(.single(tasks.backgroundAudio || tasks.backgroundLocation || tasks.importantTasks.pendingStoryCount != 0 || tasks.importantTasks.pendingMessageCount != 0))
+                account.shouldExplicitelyKeepWorkerConnections.set(.single(tasks.activeCalls || tasks.backgroundAudio || tasks.backgroundLocation || tasks.importantTasks.pendingStoryCount != 0 || tasks.importantTasks.pendingMessageCount != 0))
                 account.shouldKeepOnlinePresence.set(.single(primary && self.inForeground))
                 account.applicationInForeground.set(.single(self.inForeground))
                 account.shouldKeepBackgroundDownloadConnections.set(.single(tasks.backgroundDownloads))

@@ -830,16 +830,21 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         GlobalExperimentalSettings.enableFeed = false
         
         var hasActiveCalls: Signal<Bool, NoError> = .single(false)
+        var callKitAudioSessionActive: Signal<Bool, NoError> = .single(false)
         if CallKitIntegration.isAvailable, let callKitIntegration = CallKitIntegration.shared {
             hasActiveCalls = callKitIntegration.hasActiveCalls
+            callKitAudioSessionActive = callKitIntegration.audioSessionActive
         }
         self.hasActiveAudioSession.set(
             combineLatest(queue: .mainQueue(),
                 hasActiveCalls,
+                callKitAudioSessionActive,
                 MediaManagerImpl.globalAudioSession.isActive()
             )
-            |> map { hasActiveCalls, isActive -> Bool in
-                return hasActiveCalls || isActive
+            |> map { hasActiveCalls, callKitAudioSessionActive, isActive -> Bool in
+                // A reported CallKit call can be connecting without an activated audio session.
+                // Keep a finite background task during that gap instead of treating it as audio.
+                return hasActiveCalls ? callKitAudioSessionActive : isActive
             }
             |> distinctUntilChanged
         )
