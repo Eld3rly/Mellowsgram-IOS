@@ -1210,6 +1210,7 @@ public final class SharedWakeupManager {
                     checkCompletionState(accountId)
                 })
                 account.shouldBeServiceTaskMaster.set(.single(.never))
+                account.shouldExplicitelyKeepWorkerConnections.set(.single(false))
                 account.shouldKeepOnlinePresence.set(.single(false))
                 account.applicationInForeground.set(.single(false))
                 account.shouldKeepBackgroundDownloadConnections.set(.single(false))
