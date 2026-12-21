@@ -57,7 +57,8 @@ public struct ProfileGroupSnapshot: Equatable {
 func profileGroupContent(_ s: ProfileSnapshot, group: ProfileGroupSnapshot) -> ProfileContent {
     // A topic: its link, and for a private group the private-share comment; none of the group's rows (M §7).
     if let topic = group.topic {
-        return ProfileContent(infoRows: [.topicLink(topic.link)], infoFooter: topic.isPublic ? nil : .privateShareLinkInfo, sections: [])
+        let details = profileMellowsgramDetailsSection(s).map { [$0] } ?? []
+        return ProfileContent(infoRows: [.topicLink(topic.link)], infoFooter: topic.isPublic ? nil : .privateShareLinkInfo, sections: details)
     }
     var leadingCards: [ProfileLeadingCard] = []
     if group.showsCommunityCard {
@@ -80,6 +81,9 @@ func profileGroupContent(_ s: ProfileSnapshot, group: ProfileGroupSnapshot) -> P
     }
 
     var sections: [ProfileSection] = []
+    if let details = profileMellowsgramDetailsSection(s) {
+        sections.append(details)
+    }
     if !group.isLegacy, group.hasCachedData, group.isAdminOrOwner {
         var rows: [ProfileSectionRow] = []
         if group.showsBalance {

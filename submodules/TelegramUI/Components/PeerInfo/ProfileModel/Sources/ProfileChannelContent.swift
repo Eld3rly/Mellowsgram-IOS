@@ -65,6 +65,9 @@ func profileChannelContent(_ s: ProfileSnapshot, channel: ProfileChannelSnapshot
         }
     }
     var sections: [ProfileSection] = []
+    if let details = profileMellowsgramDetailsSection(s) {
+        sections.append(details)
+    }
     // Today's are all inside `if let cachedData` (PIT:783-866); a zero count shows nothing (`count == 0 ? ""`).
     var memberRows: [ProfileSectionRow] = []
     if channel.hasCachedData {

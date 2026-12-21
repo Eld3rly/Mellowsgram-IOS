@@ -6,6 +6,7 @@ import ComponentFlow
 import ViewControllerComponent
 import TelegramCore
 import TelegramPresentationData
+import TelegramUIPreferences
 import AccountContext
 import PhoneNumberFormat
 import PeerInfoData
@@ -170,7 +171,7 @@ final class SettingsScreenComponent: Component {
                 return ""
             }
             var parts: [String] = []
-            if let phone = user.phone, !phone.isEmpty {
+            if !MellowsgramGlobalSettingsRuntime.shared.bool(for: .hidePhoneInSettings), let phone = user.phone, !phone.isEmpty {
                 parts.append(formatPhoneNumber(context: context, number: phone))
             }
             if let username = user.addressName, !username.isEmpty {

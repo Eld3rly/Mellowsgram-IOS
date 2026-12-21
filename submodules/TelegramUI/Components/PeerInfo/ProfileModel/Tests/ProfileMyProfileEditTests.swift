@@ -14,6 +14,14 @@ final class ProfileMyProfileEditTests: XCTestCase {
         ])
     }
 
+    func test_settingsHidePhoneOmitsOnlyPhoneEditRow() {
+        var facts = ProfileMyProfileEditFacts(phone: "+1 555", username: "@me")
+        facts.showsPhone = false
+        let rows = profileMyProfileEditSections(facts).flatMap { $0 }
+        XCTAssertFalse(rows.contains(.myProfilePhone("+1 555")))
+        XCTAssertTrue(rows.contains(.myProfileUsername("@me")))
+    }
+
     /// The bio waits for the cached data; the birthday's privacy comment waits for the privacy settings.
     func test_myProfileEdit_waits() {
         let f = ProfileMyProfileEditFacts(hasCachedData: false)

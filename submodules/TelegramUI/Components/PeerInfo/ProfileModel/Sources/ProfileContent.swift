@@ -236,6 +236,8 @@ public struct ProfileSnapshot: Equatable {
     public var isMyProfile: Bool = false
     /// A media-only page's title kind (its avatar: Saved Messages' or My Notes' icon, else the saved peer's).
     public var savedMessagesTitle: ProfileSavedMessagesTitle?
+    /// Mellowsgram's optional ID and date rows, resolved by the screen from the peer and global settings.
+    public var mellowsgramDetails: [ProfileInfoRow] = []
 
     public init(title: String, statusText: String, level: Int?, badge: ProfileBadge?, look: ProfileLook, buttons: [ProfileButtonKind], isContact: Bool, isSupport: Bool, isDeleted: Bool, isBot: Bool, isFake: Bool, isScam: Bool, isBlocked: Bool, phone: String?, usernames: ProfileUsernames?, birthday: ProfileBirthday?, about: String?, note: String?, headerHasMore: Bool, canReport: Bool, hasEncryptionKey: Bool, isSecretChat: Bool = false, isUnofficialRisk: Bool = false, callEntries: [ProfileCallEntry] = [], reaction: ProfileReactionState? = nil, notification: ProfileNotificationState = ProfileNotificationState(isMuted: false, isSoundEnabled: true), moreMenu: ProfileMoreMenuInput = ProfileMoreMenuInput(isSecretChat: false, isContact: false, isSupport: false, isDeleted: false, isBlocked: false, hasPhone: false, hasEncryptionKey: false, sendsPaidMessages: false, giftsDisallowed: false, walletAvailable: false, canTranslateChat: false, autoDeleteSeconds: nil, sharingDisabled: false, canReport: false), rowContext: ProfileRowContext = ProfileRowContext(accountIsFromUS: false, birthdayGiftAllowed: true, canTranslateBio: false)) {
         self.title = title
@@ -304,6 +306,8 @@ public enum ProfileInfoRow: Equatable {
     /// copies the description, when there is one (`canCopy`; today's bio menu guards on an empty bio).
     case fakeChannelWarning(canCopy: Bool)
     case scamChannelWarning(canCopy: Bool)
+    /// An optional Mellowsgram profile detail, with a stable row id and localized label.
+    case mellowsgramDetail(id: String, label: String, value: String)
 }
 
 /// A card before the info card, in today's order (A §2.1.1).
@@ -380,6 +384,13 @@ func profileActionSections(actionRows: [ProfileActionRow], showsVerificationFoot
         return []
     }
     return [ProfileSection(id: .actions, header: nil, rows: actionRows.map { .action($0) }, footer: showsVerificationFooter ? .verification : nil)]
+}
+
+func profileMellowsgramDetailsSection(_ s: ProfileSnapshot) -> ProfileSection? {
+    guard !s.mellowsgramDetails.isEmpty else {
+        return nil
+    }
+    return ProfileSection(id: .mellowsgramDetails, header: nil, rows: s.mellowsgramDetails.map { .info($0) }, footer: nil)
 }
 
 /// The rows of a user's (or a secret chat's) profile in today's order (A §2.1.1, `PeerInfoProfileItems.swift`'s user
@@ -486,7 +497,11 @@ public func profileContent(_ s: ProfileSnapshot) -> ProfileContent {
     // ones).
     let showsVerificationFooter = s.hasVerification && s.reaction == nil
     guard let bot = s.bot else {
-        return ProfileContent(leadingCards: leadingCards, infoRows: infoRows, actionRows: actionRows, showsVerificationFooter: showsVerificationFooter)
+        var sections = profileActionSections(actionRows: actionRows, showsVerificationFooter: showsVerificationFooter)
+        if let details = profileMellowsgramDetailsSection(s) {
+            sections.append(details)
+        }
+        return ProfileContent(leadingCards: leadingCards, infoRows: infoRows, sections: sections)
     }
 
     // A bot's trailing rows: the info rows the cursor moved, the actions, Report, then the verification or Add to Group
@@ -543,6 +558,9 @@ public func profileContent(_ s: ProfileSnapshot) -> ProfileContent {
     }
     if movesTrailing, let trailingSection {
         sections.append(trailingSection)
+    }
+    if let details = profileMellowsgramDetailsSection(s) {
+        sections.append(details)
     }
     if let affiliateSection {
         sections.append(affiliateSection)

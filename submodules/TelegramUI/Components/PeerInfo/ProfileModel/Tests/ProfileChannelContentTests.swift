@@ -52,6 +52,12 @@ final class ProfileChannelContentTests: XCTestCase {
         XCTAssertEqual(c.sections, [ProfileSection(id: .channelMembers, header: nil, rows: [.channelAdmins(count: 3), .channelSubscribers(count: 1200), .memberRequests(count: 2), .channelSettings], footer: nil)])
     }
 
+    func test_channelContent_detailsPrecedeMemberRows() {
+        var s = self.snapshot(channel: ProfileChannelSnapshot(showsSettings: true))
+        s.mellowsgramDetails = [.mellowsgramDetail(id: "mellowsgram.id", label: "ID", value: "-100101")]
+        XCTAssertEqual(profileContent(s).sections.map(\.id), [.mellowsgramDetails, .channelMembers])
+    }
+
     /// Any admin with revenue: Balance before Channel Settings; no member rows without `banUsers`.
     func test_channelContent_adminWithRevenue() {
         let c = profileContent(self.snapshot(channel: ProfileChannelSnapshot(showsBalance: true, showsSettings: true)))

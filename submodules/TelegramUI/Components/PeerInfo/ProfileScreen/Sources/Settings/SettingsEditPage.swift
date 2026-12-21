@@ -5,6 +5,7 @@ import ComponentFlow
 import SwiftSignalKit
 import TelegramCore
 import TelegramPresentationData
+import TelegramUIPreferences
 import AccountContext
 import TextFormat
 import PeerInfoData
@@ -166,7 +167,8 @@ extension SettingsScreenComponent.View {
         usedComments.insert("nameHelp")
         bottom = comment("nameHelp", text: strings.EditProfile_NameAndPhotoOrVideoHelp, top: bottom, onLink: nil)
 
-        let facts = ProfileMyProfileEditPage.facts(data: data, context: context, session: session, personalChannels: self.controller?.personalChannels, strings: strings)
+        var facts = ProfileMyProfileEditPage.facts(data: data, context: context, session: session, personalChannels: self.controller?.personalChannels, strings: strings)
+        facts.showsPhone = !MellowsgramGlobalSettingsRuntime.shared.bool(for: .hidePhoneInSettings)
         var sections = profileMyProfileEditSections(facts)
         // Settings' own (spec §4.9): Add Another Account, then Log Out.
         sections.append([])

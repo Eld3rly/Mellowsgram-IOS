@@ -3,6 +3,7 @@ import UIKit
 import Display
 import TelegramCore
 import TelegramPresentationData
+import TelegramUIPreferences
 import TelegramStringFormatting
 import AccountContext
 import PhoneNumberFormat
@@ -20,7 +21,7 @@ extension SettingsScreen {
         }
         let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
         var actions: [ContextMenuAction] = []
-        if let phone = user.phone, !phone.isEmpty {
+        if !MellowsgramGlobalSettingsRuntime.shared.bool(for: .hidePhoneInSettings), let phone = user.phone, !phone.isEmpty {
             actions.append(ContextMenuAction(content: .text(title: presentationData.strings.Settings_CopyPhoneNumber, accessibilityLabel: presentationData.strings.Settings_CopyPhoneNumber), action: { [weak self] in
                 guard let self else {
                     return

@@ -63,6 +63,18 @@ final class ProfileContentTests: XCTestCase {
         XCTAssertEqual(c.actionRows, [.addToContacts, .block])
     }
 
+    func test_mellowsgramDetailsFollowUserActions() {
+        var s = snapshot(isContact: false)
+        s.mellowsgramDetails = [
+            .mellowsgramDetail(id: "mellowsgram.id", label: "ID", value: "101"),
+            .mellowsgramDetail(id: "mellowsgram.registration", label: "Registration date", value: "June 2020"),
+        ]
+        let content = profileContent(s)
+        XCTAssertEqual(content.sections.map(\.id), [.actions, .mellowsgramDetails])
+        XCTAssertEqual(content.sections.last?.rows, s.mellowsgramDetails.map { .info($0) })
+        XCTAssertEqual(profileRowInteraction(s.mellowsgramDetails[0], context: s.rowContext).tap, .none)
+    }
+
     func test_secretChatNonContact_reportRowAndEncryptionKey() {
         let c = profileContent(snapshot(isContact: false, phone: nil, birthday: nil, about: nil, headerHasMore: false, canReport: true, hasEncryptionKey: true))
         XCTAssertEqual(c.infoRows, [.username(main: "peter", additional: ["pete"])])

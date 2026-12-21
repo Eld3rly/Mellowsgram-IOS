@@ -89,6 +89,12 @@ final class ProfileGroupContentTests: XCTestCase {
         XCTAssertNil(section?.footer)
     }
 
+    func test_groupContent_detailsPrecedeSettings() {
+        var s = snapshot(group: ProfileGroupSnapshot(isAdminOrOwner: true))
+        s.mellowsgramDetails = [.mellowsgramDetail(id: "mellowsgram.created", label: "Chat creation date", value: "June 2020")]
+        XCTAssertEqual(profileContent(s).sections.map(\.id), [.mellowsgramDetails, .peerSettings])
+    }
+
     func test_groupContent_settingsWithoutBalance() {
         let c = profileContent(snapshot(group: ProfileGroupSnapshot(isAdminOrOwner: true, showsBalance: false)))
         XCTAssertEqual(c.sections.first(where: { $0.id == .peerSettings })?.rows, [.groupSettings])

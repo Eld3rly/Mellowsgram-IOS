@@ -175,6 +175,8 @@ final class ProfileScreenComponent: Component {
             return "scam"
         case .channelDescription:
             return "description"
+        case let .mellowsgramDetail(id, _, _):
+            return id
         }
     }
 
@@ -192,6 +194,8 @@ final class ProfileScreenComponent: Component {
             return "affiliate"
         case .botInvite:
             return "botInvite"
+        case .mellowsgramDetails:
+            return "mellowsgramDetails"
         case .peerSettings:
             return "peerSettings"
         case .members:
@@ -258,6 +262,9 @@ final class ProfileScreenComponent: Component {
             case let .phone(phone, isAnonymous):
                 label = isAnonymous ? strings.UserInfo_AnonymousNumberLabel : strings.ContactInfo_PhoneLabelMobile
                 value = phone
+            case let .mellowsgramDetail(_, detailLabel, detailValue):
+                label = detailLabel
+                value = detailValue
             case let .username(main, additional):
                 // Today's username (`PeerInfoProfileItems.swift:199-230`, `textColor: .accent`): in the accent colour, as
                 // the links and the "also @…" mentions under it are.
@@ -1177,6 +1184,7 @@ final class ProfileScreenComponent: Component {
                 self.snapshot = ProfileSnapshot(data: data, context: context, presentationData: component.presentationData, isOpenedFromChat: component.isOpenedFromChat, sharedMediaFromForumTopic: self.controller?.sharedMediaFromForumTopic, videoCallsEnabled: availableSize.width > 320.0, callEntries: component.callEntries, reaction: component.reaction, accountIsFromUS: component.accountIsFromUS, thread: self.controller?.actionEnvironment.thread, channelBoostLevel: self.controller?.actionEnvironment.channelBoostStatus?.level, isMyProfile: data.peer?.id == context.account.peerId && profileEntryIsMyProfile(self.controller?.entry ?? .generic), canTranslateText: { text in
                     return canTranslateText(context: context, text: text, showTranslate: translationSettings.showTranslate, showTranslateIfTopical: false, ignoredLanguages: translationSettings.ignoredLanguages).canTranslate
                 })
+                self.snapshot?.mellowsgramDetails = mellowsgramProfileDetailRows(data: data, presentationData: component.presentationData)
             } else {
                 self.snapshot = nil
             }

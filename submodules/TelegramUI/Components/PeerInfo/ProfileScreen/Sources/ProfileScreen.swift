@@ -109,6 +109,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     private let firstStoryState: PeerExpiringStoryListContext.State?
     private var dataDisposable: Disposable?
     private var settingsDisposable: Disposable?
+    private var mellowsgramSettingsDisposable: Disposable?
     /// Opened from a reaction: the reaction's message, for `canDeleteReaction`.
     private var reactionDisposable: Disposable?
     private var reactionMessage: EngineMessage?
@@ -523,6 +524,20 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
                 self.updatePageComponent()
             }
         })
+
+        self.mellowsgramSettingsDisposable = (MellowsgramGlobalSettingsRuntime.shared.signal
+        |> map { settings -> [Bool] in
+            return [
+                settings.bool(for: .showProfileId),
+                settings.bool(for: .showDataCenter),
+                settings.bool(for: .showRegistrationDate),
+                settings.bool(for: .showChatCreationDate)
+            ]
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            self?.relayoutPage()
+        })
     }
 
     /// Opened from a reaction: the reaction rows replace block, report and the key; Delete Reaction shows when the account
@@ -786,6 +801,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
         self.personalChannelsDisposable?.dispose()
         self.dataDisposable?.dispose()
         self.settingsDisposable?.dispose()
+        self.mellowsgramSettingsDisposable?.dispose()
         self.reactionDisposable?.dispose()
         self.hiddenMediaDisposable?.dispose()
         self.refreshMessageTagStatsDisposable?.dispose()

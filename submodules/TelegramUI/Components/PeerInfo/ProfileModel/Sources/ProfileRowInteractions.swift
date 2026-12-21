@@ -162,6 +162,8 @@ public func profileRowInteraction(_ row: ProfileInfoRow, context: ProfileRowCont
         return ProfileRowInteraction(tap: .none, menu: menu)
     case .fakeWarning, .scamWarning, .fakeBotWarning, .scamBotWarning:
         return ProfileRowInteraction(tap: .none, menu: [])
+    case .mellowsgramDetail:
+        return ProfileRowInteraction(tap: .none, menu: [])
     case .businessHours:
         // My Profile's Edit and Remove (BIZ:40-83): Remove's submenu confirms.
         if context.isMyProfile {

@@ -18,6 +18,7 @@ import QrCode
 import NavigationExpansionTransition
 import UndoUI
 import SettingsUI
+import TelegramUIPreferences
 import MediaEditor
 import MediaEditorScreen
 import LegacyComponents
@@ -76,6 +77,7 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
     private var isStatusBarApplyPending = false
 
     private var dataDisposable: Disposable?
+    private var mellowsgramSettingsDisposable: Disposable?
     /// The rows' structure last applied (which rows, not their values): a change animates.
     private var appliedRowsKey: [SettingsRowsKey]?
     private weak var appliedBackTitleStrings: PresentationStrings?
@@ -432,6 +434,7 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
 
     deinit {
         self.dataDisposable?.dispose()
+        self.mellowsgramSettingsDisposable?.dispose()
         self.tabBarItemDisposable?.dispose()
         self.accountsAndPeersDisposable?.dispose()
         self.supportPeerDisposable.dispose()
@@ -509,6 +512,12 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
                 self.didSetReady = true
                 self.readyValue.set(.single(true))
             }
+        })
+        self.mellowsgramSettingsDisposable = (MellowsgramGlobalSettingsRuntime.shared.signal
+        |> map { $0.bool(for: .hidePhoneInSettings) }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+            self?.pageView?.state?.updated(transition: .immediate)
         })
     }
 

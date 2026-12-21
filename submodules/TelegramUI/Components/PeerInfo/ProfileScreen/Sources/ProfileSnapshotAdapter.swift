@@ -3,6 +3,7 @@ import UIKit
 import TelegramCore
 import TelegramPresentationData
 import TelegramStringFormatting
+import TelegramUIPreferences
 import AccountContext
 import PhoneNumberFormat
 import PeerInfoData
@@ -10,6 +11,75 @@ import TranslateUI
 import WalletContext
 import ProfileModel
 import PeerInfoPaneNode
+
+/// Profile v2's version of the optional detail rows from PeerInfoProfileItems.
+func mellowsgramProfileDetailRows(data: PeerInfoScreenData, presentationData: PresentationData) -> [ProfileInfoRow] {
+    guard let peer = data.peer else {
+        return []
+    }
+    let settings = MellowsgramGlobalSettingsRuntime.shared
+    let languageCode = presentationData.strings.primaryComponent.languageCode
+    var rows: [ProfileInfoRow] = []
+
+    if settings.bool(for: .showProfileId) {
+        let id: String
+        switch peer {
+        case let .user(user):
+            id = String(user.id.id._internalGetInt64Value())
+        case let .legacyGroup(group):
+            id = String(group.id.id._internalGetInt64Value())
+        case let .channel(channel):
+            id = "-100\(channel.id.id._internalGetInt64Value())"
+        case let .community(community):
+            id = String(community.id.id._internalGetInt64Value())
+        case let .secretChat(secretChat):
+            id = String(secretChat.id.id._internalGetInt64Value())
+        }
+        rows.append(.mellowsgramDetail(id: "mellowsgram.id", label: "ID", value: id))
+    }
+
+    if settings.bool(for: .showDataCenter),
+       let image = peer.smallProfileImage,
+       let resource = image.resource as? CloudPeerPhotoSizeMediaResource {
+        let label = mellowsgramLocalizedString(english: "DC", russian: "ДЦ", languageCode: languageCode)
+        rows.append(.mellowsgramDetail(id: "mellowsgram.dc", label: label, value: "\(label.lowercased()): \(resource.datacenterId)"))
+    }
+
+    if settings.bool(for: .showRegistrationDate),
+       let rawDate = (data.cachedData as? CachedUserData)?.peerStatusSettings?.registrationDate {
+        let components = rawDate.split(separator: ".")
+        if components.count == 2, let month = Int32(components[0]), let year = Int32(components[1]), (1 ... 12).contains(month) {
+            let date = stringForMonth(strings: presentationData.strings, month: month - 1, ofYear: year - 1900)
+            let label = mellowsgramLocalizedString(english: "Registration date", russian: "Дата регистрации", languageCode: languageCode)
+            rows.append(.mellowsgramDetail(id: "mellowsgram.registration", label: label, value: date))
+        }
+    }
+
+    if settings.bool(for: .showChatCreationDate) {
+        let creationDate: Int32
+        switch peer {
+        case .user:
+            creationDate = 0
+        case let .legacyGroup(group):
+            creationDate = group.creationDate
+        case let .channel(channel):
+            creationDate = channel.creationDate
+        case let .community(community):
+            creationDate = community.creationDate
+        case let .secretChat(secretChat):
+            creationDate = secretChat.creationDate
+        }
+        if creationDate > 0 {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: languageCode)
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
+            let label = mellowsgramLocalizedString(english: "Chat creation date", russian: "Дата создания чата", languageCode: languageCode)
+            rows.append(.mellowsgramDetail(id: "mellowsgram.created", label: label, value: formatter.string(from: Date(timeIntervalSince1970: TimeInterval(creationDate)))))
+        }
+    }
+    return rows
+}
 
 extension ProfileRGB {
     /// Reads a `UIColor` through `getRed`, which works for any colour space UIKit can convert to sRGB.

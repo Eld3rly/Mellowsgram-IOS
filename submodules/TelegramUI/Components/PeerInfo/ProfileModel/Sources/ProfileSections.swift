@@ -29,6 +29,8 @@ public enum ProfileSectionId: Equatable {
     case affiliate
     /// An own bot's Invite to Bot card, after its other cards.
     case botInvite
+    /// Mellowsgram's optional ID and date rows, after the peer info card.
+    case mellowsgramDetails
     /// A group's or channel's settings card for its admins (`.peerSettings`, slice 5a): Balance, Group Settings.
     case peerSettings
     /// A group's short member list (`.peerMembers`): Add Members and up to five members.

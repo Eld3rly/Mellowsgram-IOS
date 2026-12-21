@@ -20,6 +20,8 @@ public struct ProfileMyProfileEditFacts: Equatable {
     /// The birthday's picker is open (the row's tap toggles it).
     public var isEditingBirthday: Bool
     public var phone: String
+    /// Settings can hide the phone row without changing My Profile's edit page.
+    public var showsPhone: Bool
     public var username: String
     /// Its comment needs the privacy settings.
     public var birthdayPrivacy: ProfilePrivacyAudience?
@@ -29,13 +31,14 @@ public struct ProfileMyProfileEditFacts: Equatable {
     /// The connected business bot's "@title"; nil: Off.
     public var automationBotTitle: String?
 
-    public init(hasCachedData: Bool = true, bioIsEmpty: Bool = true, bioPrivacy: ProfilePrivacyAudience? = nil, birthday: String? = nil, isEditingBirthday: Bool = false, phone: String = "", username: String = "", birthdayPrivacy: ProfilePrivacyAudience? = nil, showsPersonalChannel: Bool = false, personalChannelTitle: String? = nil, automationBotTitle: String? = nil) {
+    public init(hasCachedData: Bool = true, bioIsEmpty: Bool = true, bioPrivacy: ProfilePrivacyAudience? = nil, birthday: String? = nil, isEditingBirthday: Bool = false, phone: String = "", showsPhone: Bool = true, username: String = "", birthdayPrivacy: ProfilePrivacyAudience? = nil, showsPersonalChannel: Bool = false, personalChannelTitle: String? = nil, automationBotTitle: String? = nil) {
         self.hasCachedData = hasCachedData
         self.bioIsEmpty = bioIsEmpty
         self.bioPrivacy = bioPrivacy
         self.birthday = birthday
         self.isEditingBirthday = isEditingBirthday
         self.phone = phone
+        self.showsPhone = showsPhone
         self.username = username
         self.birthdayPrivacy = birthdayPrivacy
         self.showsPersonalChannel = showsPersonalChannel
@@ -75,7 +78,11 @@ public func profileMyProfileEditSections(_ f: ProfileMyProfileEditFacts) -> [[Pr
         birthday.append(.myProfileBirthdayPrivacy)
     }
     sections.append(birthday)
-    var info: [ProfileEditRow] = [.myProfilePhone(f.phone), .myProfileUsername(f.username), .myProfileColor]
+    var info: [ProfileEditRow] = []
+    if f.showsPhone {
+        info.append(.myProfilePhone(f.phone))
+    }
+    info.append(contentsOf: [.myProfileUsername(f.username), .myProfileColor])
     if f.showsPersonalChannel {
         info.append(.myProfilePersonalChannel(title: f.personalChannelTitle))
     }
