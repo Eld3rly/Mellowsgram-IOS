@@ -122,11 +122,11 @@ Workflow:
 
 1. получает исходники и submodules;
 2. генерирует игнорируемый файл конфигурации;
-3. восстанавливает Bazel disk cache;
-4. собирает simulator IPA;
-5. загружает IPA как Actions artifact.
+3. собирает device IPA и готовит его к переподписи через AltStore/SideStore;
+4. проверяет и загружает IPA как Actions artifact;
+5. публикует сборки `indev` в тестовом источнике.
 
-В simulator workflow намеренно нет отдельного этапа unit-тестов. Конфигурации, API-ключи, сертификаты, provisioning profiles и IPA нельзя коммитить в репозиторий.
+Перед сборкой workflow запускает статические проверки. Проверка на устройстве выполняется после переподписи. Конфигурации, API-ключи, сертификаты, provisioning profiles и IPA нельзя коммитить в репозиторий.
 
 ### Secrets GitHub Actions
 
@@ -136,7 +136,7 @@ Workflow:
 | --- | --- |
 | TELEGRAM_API_ID | API ID приложения Telegram |
 | TELEGRAM_API_HASH | API hash приложения Telegram |
-| APPLE_TEAM_ID | Не нужен для обычного simulator-only артефакта; используется для заранее сформированных device-entitlements |
+| APPLE_TEAM_ID | Необязателен; используется для заранее сформированных device-entitlements |
 
 Основной bundle identifier проекта — com.mellowsgram.ios. Для расширений и App Groups генерируются согласованные идентификаторы.
 
@@ -156,11 +156,11 @@ Workflow:
       --bundle-id com.mellowsgram.ios \
       --url-scheme mellowsgram
 
-Запуск workflow через GitHub CLI:
+Пуш в `indev` запускает сборку. Её также можно запустить вручную через GitHub CLI:
 
     gh workflow run build.yml --ref indev
 
-После завершения нужно скачать IPA-artifact и установить его на совместимый iOS Simulator через simctl. Для simulator IPA подпись устройства не требуется.
+После завершения можно скачать IPA-artifact или воспользоваться [тестовым источником indev](https://testsource.mellowsgram.cc/source.json). Перед установкой на iPhone device IPA нужно переподписать через AltStore или SideStore.
 
 ## Установка на устройство
 
@@ -177,7 +177,7 @@ Workflow:
 | submodules/TelegramUI | рендеринг чатов, медиа, контекстные меню и пункт настроек |
 | submodules/SettingsUI | корневой экран Mellowsgram и экраны категорий |
 | ci/ | генерация конфигурации и подготовка sideload |
-| .github/workflows/ | сборка simulator IPA через GitHub Actions |
+| .github/workflows/ | сборка device IPA через GitHub Actions |
 
 ## Благодарности
 

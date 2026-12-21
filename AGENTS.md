@@ -7,7 +7,7 @@ which simulators to use, how to drive them (XcodeBuildMCP) and the invariants of
 
 - Never run a local Mac build for this repository: no local `xcodebuild`, Bazel, Make, or IPA build commands.
 - Build and run validation builds exclusively through GitHub Actions.
-- After an Actions build completes, download the IPA from the Actions artifact and install it into the simulator for testing.
+- After an Actions build completes, verify the device IPA artifact and test it on a device after AltStore/SideStore re-signing when a device is available.
 - Do not spend local disk space on build output or caches unless the user explicitly changes this policy.
 
 ## Visual features and animations: judge them from recorded frames

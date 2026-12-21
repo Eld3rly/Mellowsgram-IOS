@@ -1,22 +1,12 @@
 name: Mellowsgram iOS IPA
 
-# Simulator artifacts run directly in Simulator. Device artifacts are prepared
-# for a final AltStore/SideStore re-sign and are not App Store signed.
+# Device artifacts are prepared for a final AltStore/SideStore re-sign and
+# are not App Store signed.
 
 on:
   push:
     branches: [indev]
   workflow_dispatch:
-    inputs:
-      target:
-        description: Build target
-        required: true
-        default: both
-        type: choice
-        options:
-          - both
-          - simulator
-          - device
 
 permissions:
   contents: read
@@ -27,13 +17,9 @@ concurrency:
 
 jobs:
   build:
-    name: build-${{ matrix.target }}
+    name: build-device
     runs-on: xcode-27
     timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ${{ fromJSON(inputs.target == 'simulator' && '["simulator"]' || inputs.target == 'device' && '["device"]' || '["simulator","device"]') }}
 
     steps:
       - name: Checkout source and submodules
@@ -43,7 +29,7 @@ jobs:
           submodules: recursive
 
       - name: Check test source access
-        if: matrix.target == 'device' && github.ref == 'refs/heads/indev'
+        if: github.ref == 'refs/heads/indev'
         env:
           SOURCE_DEPLOY_HOST: ${{ secrets.SOURCE_DEPLOY_HOST }}
           SOURCE_DEPLOY_SSH_KEY: ${{ secrets.SOURCE_DEPLOY_SSH_KEY }}
@@ -70,7 +56,6 @@ jobs:
             sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           fi
           xcodebuild -version
-          xcrun --sdk iphonesimulator --show-sdk-version
           xcrun --sdk iphoneos --show-sdk-version
 
       - name: Generate Mellowsgram configuration
@@ -89,22 +74,7 @@ jobs:
             --bundle-id com.mellowsgram.ios \
             --url-scheme mellowsgram
 
-      - name: Prepare Bazel disk cache
-        if: matrix.target == 'simulator'
-        shell: bash
-        run: mkdir -p build-input/bazel-disk-cache
-
-      - name: Restore Bazel disk cache
-        if: matrix.target == 'simulator'
-        uses: actions/cache@v4
-        with:
-          path: build-input/bazel-disk-cache
-          key: bazel-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelrc', 'versions.json', 'build-system/Make/Make.py', 'Telegram/BUILD', 'submodules/TelegramApi/swift_scheme.tl') }}
-          restore-keys: |
-            bazel-${{ runner.os }}-${{ runner.arch }}-${{ matrix.target }}-
-
       - name: Reclaim device runner disk space
-        if: matrix.target == 'device'
         shell: bash
         run: |
           set -euo pipefail
@@ -140,6 +110,7 @@ jobs:
             submodules/TelegramUIPreferences/Sources/MellowsgramBarkCredentialStore.swift \
             submodules/TelegramUI/Sources/SharedWakeupManager.swift \
             submodules/TelegramUI/Sources/AppDelegate.swift \
+            submodules/TelegramCore/Sources/TelegramEngine/Peers/RecentPeers.swift \
             submodules/TelegramUI/Sources/ChatController.swift \
             submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift \
             submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift \
@@ -159,25 +130,7 @@ jobs:
         shell: bash
         run: echo "BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 
-      - name: Build simulator IPA
-        if: matrix.target == 'simulator'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 -u build-system/Make/Make.py \
-            --overrideXcodeVersion \
-            --cacheDir build-input/bazel-disk-cache \
-            build \
-            --configurationPath build-input/mellowsgram-configuration.json \
-            --xcodeManagedCodesigning \
-            --buildNumber "$BUILD_NUMBER" \
-            --configuration debug_sim_arm64 \
-            --continueOnError \
-            --disableProvisioningProfiles \
-            --outputBuildArtifactsPath build/mellowsgram-simulator-artifacts
-
       - name: Build device IPA
-        if: matrix.target == 'device'
         shell: bash
         run: |
           set -euo pipefail
@@ -193,24 +146,12 @@ jobs:
             --outputBuildArtifactsPath build/mellowsgram-device-artifacts
 
       - name: Prepare device IPA for AltStore and SideStore
-        if: matrix.target == 'device'
         shell: bash
         run: |
           set -euo pipefail
           python3 ci/mellowsgram_sideload.py --ipa build/mellowsgram-device-artifacts/Telegram.ipa
 
-      - name: Verify simulator IPA
-        if: matrix.target == 'simulator'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s build/mellowsgram-simulator-artifacts/Telegram.ipa
-          python3 ci/verify_monocraft_ipa.py build/mellowsgram-simulator-artifacts/Telegram.ipa
-          unzip -l build/mellowsgram-simulator-artifacts/Telegram.ipa | head -40
-          shasum -a 256 build/mellowsgram-simulator-artifacts/Telegram.ipa
-
       - name: Verify device IPA
-        if: matrix.target == 'device'
         shell: bash
         run: |
           set -euo pipefail
@@ -229,26 +170,16 @@ jobs:
           file "$app/Telegram"
           shasum -a 256 "$ipa"
 
-      - name: Upload simulator IPA artifact
-        if: matrix.target == 'simulator'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mellowsgram-iOS-${{ matrix.target }}-IPA-${{ env.BUILD_NUMBER }}
-          path: build/mellowsgram-simulator-artifacts/Telegram.ipa
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Upload device IPA artifact
-        if: matrix.target == 'device'
         uses: actions/upload-artifact@v4
         with:
-          name: Mellowsgram-iOS-${{ matrix.target }}-IPA-${{ env.BUILD_NUMBER }}
+          name: Mellowsgram-iOS-device-IPA-${{ env.BUILD_NUMBER }}
           path: build/mellowsgram-device-artifacts/Telegram.ipa
           if-no-files-found: error
           retention-days: 7
 
       - name: Publish indev IPA to test source
-        if: matrix.target == 'device' && github.ref == 'refs/heads/indev'
+        if: github.ref == 'refs/heads/indev'
         env:
           SOURCE_DEPLOY_HOST: ${{ secrets.SOURCE_DEPLOY_HOST }}
         shell: bash

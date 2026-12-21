@@ -101,17 +101,17 @@ Mellowsgram allows up to **32 connected accounts** without making the account co
 
 ## Build model
 
-The supported project workflow builds the simulator IPA through **GitHub Actions**. Generated configuration files, API credentials, signing data and IPA files must not be committed.
+The supported project workflow builds the device IPA through **GitHub Actions**. Generated configuration files, API credentials, signing data and IPA files must not be committed.
 
 The workflow is defined in [build.yml](.github/workflows/build.yml). It:
 
 1. checks out the repository and submodules;
 2. generates an ignored Mellowsgram configuration;
-3. restores the Bazel disk cache;
-4. builds the simulator IPA;
-5. uploads Telegram.ipa as an artifact.
+3. builds the device IPA and prepares it for AltStore/SideStore re-signing;
+4. verifies and uploads Telegram.ipa as an artifact;
+5. publishes indev builds to the test source.
 
-There is intentionally no unit-test stage in the simulator workflow. Static checks and manual simulator verification are performed separately when needed.
+The workflow runs static checks before building. Device testing is performed after re-signing.
 
 ### Required Actions secrets
 
@@ -121,7 +121,7 @@ Configure these repository secrets before starting a build:
 | --- | --- |
 | TELEGRAM_API_ID | Telegram application API ID |
 | TELEGRAM_API_HASH | Telegram application API hash |
-| APPLE_TEAM_ID | Optional for simulator-only output; required when generating pre-entitled device identifiers |
+| APPLE_TEAM_ID | Optional; used when generating pre-entitled device identifiers |
 
 The repository workflow uses com.mellowsgram.ios as the main bundle identifier and generates matching extension identifiers and app-group configuration.
 
@@ -141,11 +141,11 @@ This command only creates the ignored JSON input. It does not build the applicat
       --bundle-id com.mellowsgram.ios \
       --url-scheme mellowsgram
 
-For normal development, run the Mellowsgram iOS simulator IPA workflow from the Actions tab or trigger it with the GitHub CLI:
+Push to `indev` to start a build, or run the Mellowsgram iOS device IPA workflow from the Actions tab or GitHub CLI:
 
     gh workflow run build.yml --ref indev
 
-Download the resulting artifact from the completed workflow. The simulator IPA can then be installed with simctl on a compatible iOS Simulator. No device signing is required for simulator testing.
+Download the resulting artifact from the completed workflow or use the [indev test source](https://testsource.mellowsgram.cc/source.json). Re-sign the device IPA with AltStore or SideStore before installing it on an iPhone.
 
 ## Device sideloading
 
@@ -162,7 +162,7 @@ Do not commit provisioning profiles, certificates, API hashes or generated confi
 | submodules/TelegramUI | Native chat rendering, media interaction, context menus and settings entry points |
 | submodules/SettingsUI | Mellowsgram root and category screens |
 | ci/ | Configuration generation and sideload preparation helpers |
-| .github/workflows/ | GitHub Actions simulator build |
+| .github/workflows/ | GitHub Actions device build |
 
 ## Credits
 

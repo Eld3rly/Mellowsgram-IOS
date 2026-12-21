@@ -185,12 +185,21 @@ private func parseRecentlyUsedInlineBots(_ result: Api.contacts.TopPeers?) -> (A
     return (AccumulatedPeers(), [])
 }
 
+func uniqueRecentlyUsedInlineBotRatings(_ peersWithRating: [(PeerId, Double)]) -> [(PeerId, Double)] {
+    var seenPeerIds = Set<PeerId>()
+    return peersWithRating.sorted(by: { $0.1 > $1.1 }).filter { peer in
+        seenPeerIds.insert(peer.0).inserted
+    }
+}
+
 private func storeRecentlyUsedInlineBots(postbox: Postbox, accountPeerId: PeerId, parsed: (AccumulatedPeers, [(PeerId, Double)])) -> Signal<Void, NoError> {
     let (parsedPeers, peersWithRating) = parsed
     return postbox.transaction { transaction -> Void in
         updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers)
         
-        let sortedPeersWithRating = peersWithRating.sorted(by: { $0.1 > $1.1 })
+        // The inline and guest-chat categories can contain the same bot. The
+        // ordered list requires each peer id only once.
+        let sortedPeersWithRating = uniqueRecentlyUsedInlineBotRatings(peersWithRating)
         
         transaction.replaceOrderedItemListItems(collectionId: Namespaces.OrderedItemList.CloudRecentInlineBots, items: sortedPeersWithRating.compactMap { (peerId, rating) in
             if let entry = CodableEntry(RecentPeerItem(rating: rating)) {
