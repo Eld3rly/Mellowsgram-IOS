@@ -239,8 +239,8 @@ extension PeerInfoScreenNode {
                 }
                 
                 if count >= maximumAvailableAccounts {
-                    strongSelf.controller?.present(textAlertController(sharedContext: context.sharedContext, title: "Account Limit Reached", text: "Mellowsgram supports up to \(maximumAvailableAccounts) connected accounts.", actions: [
-                        TextAlertAction(type: .defaultAction, title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_OK, action: {})
+                    strongSelf.controller?.present(textAlertController(sharedContext: strongSelf.context.sharedContext, title: "Account Limit Reached", text: "Mellowsgram supports up to \(maximumAvailableAccounts) connected accounts.", actions: [
+                        TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})
                     ]), in: .window(.root))
                 } else {
                     strongSelf.context.sharedContext.beginNewAuth(testingEnvironment: strongSelf.context.account.testingEnvironment)
