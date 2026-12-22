@@ -36,6 +36,8 @@ class CrashBotValidationTests(unittest.TestCase):
             validate_archive(archive(), "TelegramCrash.zip")
         with self.assertRaises(InvalidReport):
             validate_archive(archive(filename="../crash.json"), "CrashReport-012345abcdef.zip")
+        with self.assertRaises(InvalidReport):
+            validate_archive(b"broken ZIP", "CrashReport-012345abcdef.zip")
 
     def test_forwards_only_valid_mellowsgram_report_then_acknowledges(self):
         bot = CrashBot("dummy", -1005839542978, Path("/unused"))

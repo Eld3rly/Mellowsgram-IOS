@@ -44,7 +44,9 @@ def validate_archive(data: bytes, filename: str) -> dict:
             if len(raw_diagnostic) > MAX_JSON_BYTES:
                 raise InvalidReport("diagnostic is too large")
             diagnostic = json.loads(raw_diagnostic)
-    except (OSError, ValueError, zipfile.BadZipFile, RuntimeError) as error:
+    except Exception as error:
+        # ZIP decompression can raise errors beyond BadZipFile (for example,
+        # zlib.error). A malformed upload must not stop the polling loop.
         raise InvalidReport("invalid crash diagnostic") from error
     if not isinstance(diagnostic, dict):
         raise InvalidReport("invalid crash diagnostic")
