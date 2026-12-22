@@ -1,21 +1,21 @@
-# Сборка Mellowsgram
+# Building Mellowsgram
 
-Пользователям проще установить готовый релиз с [mellowsgram.cc](https://mellowsgram.cc/). Эта страница — для тех, кто работает с исходниками.
+If you just want to install the app, get the current release from [mellowsgram.cc](https://mellowsgram.cc/en/). This page is for people working with the source code.
 
 ## GitHub Actions
 
-Сборки Mellowsgram выполняются через [workflow `build.yml`](../.github/workflows/build.yml). Он получает submodules, генерирует конфигурацию, собирает device IPA, проверяет его и загружает как artifact. Пуш в `indev` запускает тестовую сборку; её также можно запустить вручную:
+Mellowsgram builds run through the [`build.yml` workflow](../.github/workflows/build.yml). It checks out the submodules, generates configuration, builds and verifies a device IPA, then uploads it as an artifact. Pushing to `indev` starts a test build. You can also start one manually:
 
 ```sh
 gh workflow run build.yml --ref indev
 ```
 
-Готовый IPA можно взять из Actions или [тестового источника InDev](https://testsource.mellowsgram.cc/source.json). Релизные версии публикуются в [отдельном источнике](https://source.mellowsgram.cc/).
+You can download the IPA from Actions or use the [InDev test source](https://testsource.mellowsgram.cc/source.json). Tagged versions are published to the [release source](https://source.mellowsgram.cc/).
 
-Для workflow нужны секреты репозитория `TELEGRAM_API_ID` и `TELEGRAM_API_HASH`. `APPLE_TEAM_ID` используется при генерации device entitlements, если указан. Конфигурацию, API hash, сертификаты, provisioning profiles и IPA не добавляйте в Git.
+The workflow needs the `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` repository secrets. `APPLE_TEAM_ID` is optional and is used when generating device entitlements. Do not commit generated configuration, API hashes, certificates, provisioning profiles or IPA files.
 
-## Установка на iPhone
+## Installing on an iPhone
 
-Device IPA необходимо подписать своим Apple-сертификатом и provisioning profile. AltStore или SideStore выполняют переподпись при установке. Для подготовки App Groups entitlements в репозитории есть [`ci/mellowsgram_sideload.py`](../ci/mellowsgram_sideload.py).
+A device IPA must be signed with your Apple certificate and provisioning profile. AltStore or SideStore can do the final re-signing during installation. The repository includes [`ci/mellowsgram_sideload.py`](../ci/mellowsgram_sideload.py) to prepare App Groups entitlements.
 
-Инструкции для работы с кодом и подсистемами находятся в [`CLAUDE.md`](../CLAUDE.md) и соседних с ним файлах. Для агентов действует [политика сборки](../AGENTS.md): не запускать локальные Mac-сборки этого репозитория.
+Developer guidance lives in [`CLAUDE.md`](../CLAUDE.md) and its subsystem guides. Agents must follow the [build policy](../AGENTS.md): do not run local Mac builds for this repository.

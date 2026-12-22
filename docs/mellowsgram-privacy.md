@@ -1,20 +1,20 @@
-# Как работают функции Mellowsgram
+# How Mellowsgram features handle data
 
-На главной странице проекта — короткое описание возможностей. Здесь собраны детали, которые полезно знать перед включением отдельных функций.
+The main README focuses on what the app does. These details explain optional features before you turn them on.
 
-## Локальная история
+## Local history
 
-- Архив удалённых сообщений и история правок хранятся на устройстве отдельно для каждого аккаунта. Между устройствами они не синхронизируются.
-- В архив попадают сообщения, которые клиент успел получить до удаления. Старые сообщения, которых не было на устройстве, он не восстановит.
-- Архив не создаёт копии медиафайлов. Фото и видео откроются, только если ресурс ещё доступен локально или через Telegram.
-- Секретные чаты, эфемерные сообщения и другой чувствительный контент исключены из архива.
+- The deleted-message archive and edit history are stored on your device, separately for each account. They do not sync between devices.
+- The archive can keep messages the app received before they were deleted. It cannot recover messages that were never on your device.
+- The archive does not copy media files. Photos and videos can be opened only while the resource is still available locally or through Telegram.
+- Secret chats, ephemeral messages and other privacy-sensitive content are excluded from the archive.
 
 ## Ghost Mode
 
-Ghost Mode управляет действиями, которые клиент отправляет Telegram: отметками прочтения, просмотрами историй, статусом онлайн и индикатором набора. Это работает для новых действий после включения настройки и не отменяет информацию, уже полученную Telegram. Абсолютную невидимость режим не гарантирует.
+Ghost Mode controls actions the client sends to Telegram, including read receipts, story views, online status and typing indicators. It applies to new actions after you enable it and cannot undo information Telegram already received. It does not guarantee complete invisibility, and Telegram's terms still apply.
 
-## Уведомления через Bark
+## Bark notifications
 
-Фоновые уведомления включаются отдельно. Для них нужны Bark и совместимый relay. Relay расшифровывает содержимое Telegram Web Push перед отправкой в Bark, поэтому оператор relay может видеть текст уведомлений. Если эта схема вам не подходит, оставьте функцию выключенной.
+Background notifications are optional. They require Bark and a compatible relay. The relay decrypts Telegram Web Push content before forwarding it to Bark, so the relay operator can see notification text. Leave this feature off if that setup does not work for you.
 
-Mellowsgram — независимый клиент и не связан с Telegram или AyuGram.
+Mellowsgram is independent and is not affiliated with Telegram or AyuGram.
