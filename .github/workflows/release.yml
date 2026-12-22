@@ -142,7 +142,8 @@ jobs:
 
       - name: Set build number
         shell: bash
-        run: echo "BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+        # Release workflow run numbers start at 1; keep them above indev build numbers.
+        run: echo "BUILD_NUMBER=$((20000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
 
       - name: Build device IPA
         shell: bash
