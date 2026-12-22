@@ -107,18 +107,17 @@ final class SettingsModelTests: XCTestCase {
         XCTAssertEqual(self.rows(f, in: .extra), [.passport])
     }
 
-    func testAccountLimitThreeOrFourWithPremiumTestsNotCounted() {
-        let free = SettingsAccountKind(isPremium: false, isTest: false)
-        let premium = SettingsAccountKind(isPremium: true, isTest: false)
-        let test = SettingsAccountKind(isPremium: true, isTest: true)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free]).reached, false)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free, free]).reached, true)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free, free]).count, 3)
-        XCTAssertEqual(settingsAddAccountLimit(current: premium, others: [free, free]).reached, false)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [premium, free]).reached, false)
-        XCTAssertEqual(settingsAddAccountLimit(current: free, others: [free, test, test]).reached, false)
-        // A test current account does not raise the limit.
-        XCTAssertEqual(settingsAddAccountLimit(current: SettingsAccountKind(isPremium: true, isTest: true), others: [free, free]).reached, true)
+    func testAccountLimitIsThirtyTwoAndIgnoresOtherTestAccounts() {
+        let account = SettingsAccountKind(isTest: false)
+        let test = SettingsAccountKind(isTest: true)
+        let belowLimit = Array(repeating: account, count: 30)
+        let atLimit = Array(repeating: account, count: 31)
+        XCTAssertFalse(settingsAddAccountLimit(others: Array(repeating: account, count: 3), maximumAccounts: 32).reached)
+        XCTAssertEqual(settingsAddAccountLimit(others: belowLimit, maximumAccounts: 32).count, 31)
+        XCTAssertFalse(settingsAddAccountLimit(others: belowLimit, maximumAccounts: 32).reached)
+        XCTAssertEqual(settingsAddAccountLimit(others: atLimit, maximumAccounts: 32).count, 32)
+        XCTAssertTrue(settingsAddAccountLimit(others: atLimit, maximumAccounts: 32).reached)
+        XCTAssertFalse(settingsAddAccountLimit(others: belowLimit + [test, test], maximumAccounts: 32).reached)
     }
 
     func testTabBadgeAttentionOnlyForWarningsPhoneAndPassword() {

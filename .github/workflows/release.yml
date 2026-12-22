@@ -1,0 +1,232 @@
+name: Mellowsgram iOS Release
+
+# Device artifacts are prepared for a final AltStore/SideStore re-sign and
+# are not App Store signed.
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mellowsgram-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build-release-device
+    runs-on: xcode-27
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout source and submodules
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          submodules: recursive
+
+      - name: Check release tag and source access
+        env:
+          SOURCE_DEPLOY_HOST: ${{ secrets.SOURCE_DEPLOY_HOST }}
+          SOURCE_DEPLOY_SSH_KEY: ${{ secrets.SOURCE_DEPLOY_SSH_KEY }}
+          SOURCE_DEPLOY_KNOWN_HOSTS: ${{ secrets.SOURCE_DEPLOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SOURCE_DEPLOY_HOST"
+          test -n "$SOURCE_DEPLOY_SSH_KEY"
+          test -n "$SOURCE_DEPLOY_KNOWN_HOSTS"
+          python3 - <<'PY'
+          import json, os, re
+          tag = os.environ['GITHUB_REF_NAME']
+          version = json.load(open('versions.json'))['app']
+          if not re.fullmatch(r'v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)', tag) or tag != 'v' + version:
+              raise SystemExit('release tag must match the app version')
+          PY
+          ssh_dir="$RUNNER_TEMP/mellowsgram-source-ssh"
+          install -m 700 -d "$ssh_dir"
+          printf '%s\n' "$SOURCE_DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SOURCE_DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/key" "$ssh_dir/known_hosts"
+          ssh -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o ConnectTimeout=15 "mellowsource@${SOURCE_DEPLOY_HOST}" 'test -w /srv/mellowsgram-source/staging'
+
+      - name: Select Xcode and inspect SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Generate Mellowsgram configuration
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/mellowsgram_configuration.py \
+            --output build-input/mellowsgram-configuration.json \
+            --api-id "$TELEGRAM_API_ID" \
+            --api-hash "$TELEGRAM_API_HASH" \
+            --team-id "$APPLE_TEAM_ID" \
+            --bundle-id com.mellowsgram.ios \
+            --url-scheme mellowsgram
+
+      - name: Reclaim device runner disk space
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk space before cleanup:"
+          df -h /
+          rm -rf /Users/runner/Library/Developer/Xcode/DerivedData
+          rm -rf /Users/runner/Library/Caches/Homebrew
+          rm -rf /Users/runner/Library/Caches/com.apple.dt.Xcode
+          echo "Disk space after cleanup:"
+          df -h /
+
+      - name: Fast preflight (no build)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git show --check --format= HEAD
+          python3 -m py_compile ci/mellowsgram_configuration.py
+          python3 -m py_compile ci/mellowsgram_sideload.py
+          python3 -m py_compile ci/publish_testsource.py
+          python3 -m py_compile ci/publish_release.py
+          python3 -m py_compile server/crash_bot.py
+          python3 -m py_compile ci/verify_monocraft_ipa.py
+          python3 build-system/Make/PostboxImportCheck.py
+          python3 -m unittest discover -s server/tests
+          python3 -m unittest discover -s ci/tests -p test_publish_release.py
+          swiftc_path="$(xcrun --find swiftc)"
+          for source in \
+            submodules/AccountContext/Sources/FetchMediaUtils.swift \
+            submodules/Postbox/Sources/MellowsgramMessageArchiveVisibility.swift \
+            submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift \
+            submodules/TelegramUI/Components/Chat/ChatMessageAttachedContentNode/Sources/ChatMessageAttachedContentNode.swift \
+            submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift \
+            submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift \
+            submodules/TelegramUI/Components/Chat/ReplyAccessoryPanelNode/Sources/ReplyAccessoryPanelNode.swift \
+            submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift \
+            submodules/TelegramUI/Sources/MellowsgramBarkNotificationManager.swift \
+            submodules/TelegramUIPreferences/Sources/MellowsgramBarkCredentialStore.swift \
+            submodules/TelegramUI/Sources/SharedWakeupManager.swift \
+            submodules/TelegramUI/Sources/AppDelegate.swift \
+            submodules/CrashReporting/Sources/CrashReportStore.swift \
+            submodules/DebugSettingsUI/Sources/CrashReportsController.swift \
+            submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift \
+            submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift \
+            submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift \
+            submodules/TelegramCore/Sources/TelegramEngine/Peers/RecentPeers.swift \
+            submodules/TelegramUI/Sources/ChatController.swift \
+            submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift \
+            submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift \
+            submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenOpenStories.swift \
+            submodules/TelegramUI/Components/Stories/StoryContainerScreen/Sources/OpenStories.swift \
+            submodules/TranslateUI/Sources/Translate.swift \
+            submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift \
+            submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift \
+            submodules/SettingsUI/Sources/MellowsgramSettingsController.swift \
+            submodules/TelegramCore/Sources/Settings/MellowsgramSettings.swift \
+            submodules/TelegramUIPreferences/Sources/MellowsgramGlobalSettings.swift; do
+            echo "Parsing $source"
+            "$swiftc_path" -frontend -parse -parse-as-library "$source"
+          done
+
+      - name: Set build number
+        shell: bash
+        run: echo "BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Build device IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            build \
+            --configurationPath build-input/mellowsgram-configuration.json \
+            --xcodeManagedCodesigning \
+            --buildNumber "$BUILD_NUMBER" \
+            --configuration release_arm64 \
+            --continueOnError \
+            --disableProvisioningProfiles \
+            --outputBuildArtifactsPath build/mellowsgram-device-artifacts
+
+      - name: Prepare device IPA for AltStore and SideStore
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 ci/mellowsgram_sideload.py --ipa build/mellowsgram-device-artifacts/Telegram.ipa
+
+      - name: Verify device IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          ipa=build/mellowsgram-device-artifacts/Telegram.ipa
+          test -s "$ipa"
+          python3 ci/verify_monocraft_ipa.py "$ipa"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          unzip -q "$ipa" -d "$work"
+          app="$work/Payload/Telegram.app"
+          test -d "$app"
+          platform=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")
+          test "$platform" = 'iPhoneOS'
+          echo "Platform: $platform"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist"
+          file "$app/Telegram"
+          shasum -a 256 "$ipa"
+
+      - name: Upload device IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mellowsgram-iOS-device-IPA-${{ env.BUILD_NUMBER }}
+          path: build/mellowsgram-device-artifacts/Telegram.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish tagged IPA to release source
+        env:
+          SOURCE_DEPLOY_HOST: ${{ secrets.SOURCE_DEPLOY_HOST }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh_dir="$RUNNER_TEMP/mellowsgram-source-ssh"
+          test -s "$ssh_dir/key"
+          test -s "$ssh_dir/known_hosts"
+          ssh_options=(-i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ServerAliveInterval=30 -o ServerAliveCountMax=5)
+          destination="mellowsource@${SOURCE_DEPLOY_HOST}"
+          scp "${ssh_options[@]}" ci/publish_release.py "${destination}:/srv/mellowsgram-source/staging/publish_release.py"
+          scp "${ssh_options[@]}" build/mellowsgram-device-artifacts/Telegram.ipa "${destination}:/srv/mellowsgram-source/staging/Telegram-${GITHUB_RUN_ID}.ipa"
+          # Run ID and SHA are expanded here before the remote command is sent.
+          # shellcheck disable=SC2029
+          ssh "${ssh_options[@]}" "$destination" \
+            "python3 /srv/mellowsgram-source/staging/publish_release.py --ipa /srv/mellowsgram-source/staging/Telegram-${GITHUB_RUN_ID}.ipa --tag ${GITHUB_REF_NAME} --run-id ${GITHUB_RUN_ID} --commit ${GITHUB_SHA}"
+
+      - name: Create GitHub release with IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          ipa="build/mellowsgram-device-artifacts/Telegram.ipa"
+          asset="build/mellowsgram-device-artifacts/Mellowsgram-${tag#v}.ipa"
+          mv "$ipa" "$asset"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$asset" --clobber
+          else
+            notes="ci/release-notes/$tag.md"
+            if [ -f "$notes" ]; then
+              gh release create "$tag" "$asset" --verify-tag --title "Mellowsgram $tag" --notes-file "$notes"
+            else
+              gh release create "$tag" "$asset" --verify-tag --title "Mellowsgram $tag" --generate-notes
+            fi
+          fi

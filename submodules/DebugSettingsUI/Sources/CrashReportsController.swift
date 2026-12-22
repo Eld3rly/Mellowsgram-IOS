@@ -17,7 +17,7 @@ import ContextUI
 import BuildConfig
 import AppBundle
 
-private let crashReportBot = "iOSCrashReportsBot"
+private let crashReportBot = "MellowsCrashBot"
 private let crashReportWorkQueue = DispatchQueue(label: "org.telegram.crash-report-ui", qos: .utility)
 
 private struct CrashReportItemTag: ItemListItemTag {
@@ -154,7 +154,7 @@ private final class CrashReportActions {
         guard self.canPresent, let sourceNode = self.reportNode(report.id) else { return }
         let data = self.sharedContext.currentPresentationData.with { $0 }
         let items: [ContextMenuItem] = [
-            .action(ContextMenuActionItem(text: "Send to Telegram Team", icon: { theme in
+            .action(ContextMenuActionItem(text: "Send to Mellowsgram Team", icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Forward"), color: theme.contextMenu.primaryColor)
             }, action: { controller, _ in
                 controller?.dismiss(completion: {
@@ -325,7 +325,7 @@ private final class CrashReportActions {
                             self.alert("Could Not Queue Log", "Please try again. The log remains saved on this device.")
                             return
                         }
-                        self.show(UndoOverlayController(presentationData: self.sharedContext.currentPresentationData.with { $0 }, content: .succeed(text: toTelegramTeam ? "Thank you for helping make Telegram better!" : "Log shared", timeout: nil, customUndoText: nil), action: { _ in
+                        self.show(UndoOverlayController(presentationData: self.sharedContext.currentPresentationData.with { $0 }, content: .succeed(text: toTelegramTeam ? "Crash log queued for Mellowsgram" : "Log shared", timeout: nil, customUndoText: nil), action: { _ in
                             return false
                         }))
                     }))

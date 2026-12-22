@@ -94,8 +94,12 @@ jobs:
           python3 -m py_compile ci/mellowsgram_configuration.py
           python3 -m py_compile ci/mellowsgram_sideload.py
           python3 -m py_compile ci/publish_testsource.py
+          python3 -m py_compile ci/publish_release.py
+          python3 -m py_compile server/crash_bot.py
           python3 -m py_compile ci/verify_monocraft_ipa.py
           python3 build-system/Make/PostboxImportCheck.py
+          python3 -m unittest discover -s server/tests
+          python3 -m unittest discover -s ci/tests -p test_publish_release.py
           swiftc_path="$(xcrun --find swiftc)"
           for source in \
             submodules/AccountContext/Sources/FetchMediaUtils.swift \
@@ -110,6 +114,11 @@ jobs:
             submodules/TelegramUIPreferences/Sources/MellowsgramBarkCredentialStore.swift \
             submodules/TelegramUI/Sources/SharedWakeupManager.swift \
             submodules/TelegramUI/Sources/AppDelegate.swift \
+            submodules/CrashReporting/Sources/CrashReportStore.swift \
+            submodules/DebugSettingsUI/Sources/CrashReportsController.swift \
+            submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift \
+            submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift \
+            submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift \
             submodules/TelegramCore/Sources/TelegramEngine/Peers/RecentPeers.swift \
             submodules/TelegramUI/Sources/ChatController.swift \
             submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift \

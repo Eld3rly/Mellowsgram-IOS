@@ -131,6 +131,9 @@ public final class CrashReportStore {
             "testReportId": UUID().uuidString,
             "testCallStackSymbols": callStackSymbols,
             "diagnosticMetaData": [
+                "bundleIdentifier": Bundle.main.bundleIdentifier ?? "",
+                "appVersion": metadata.applicationVersion,
+                "appBuildVersion": metadata.buildVersion,
                 "exceptionType": "EXC_CRASH (SIGABRT)",
                 "signal": 6,
                 "terminationReason": "Intentional crash after saving a synthetic report from Debug Settings"

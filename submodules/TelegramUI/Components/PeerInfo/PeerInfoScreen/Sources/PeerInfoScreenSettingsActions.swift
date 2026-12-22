@@ -239,18 +239,9 @@ extension PeerInfoScreenNode {
                 }
                 
                 if count >= maximumAvailableAccounts {
-                    var replaceImpl: ((ViewController) -> Void)?
-                    let controller = PremiumLimitScreen(context: strongSelf.context, subject: .accounts, count: Int32(count), action: {
-                        let controller = PremiumIntroScreen(context: strongSelf.context, source: .accounts)
-                        replaceImpl?(controller)
-                        return true
-                    })
-                    replaceImpl = { [weak controller] c in
-                        controller?.replace(with: c)
-                    }
-                    if let navigationController = strongSelf.context.sharedContext.mainWindow?.viewController as? NavigationController {
-                        navigationController.pushViewController(controller)
-                    }
+                    strongSelf.controller?.present(textAlertController(sharedContext: context.sharedContext, title: "Account Limit Reached", text: "Mellowsgram supports up to \(maximumAvailableAccounts) connected accounts.", actions: [
+                        TextAlertAction(type: .defaultAction, title: context.sharedContext.currentPresentationData.with { $0 }.strings.Common_OK, action: {})
+                    ]), in: .window(.root))
                 } else {
                     strongSelf.context.sharedContext.beginNewAuth(testingEnvironment: strongSelf.context.account.testingEnvironment)
                 }

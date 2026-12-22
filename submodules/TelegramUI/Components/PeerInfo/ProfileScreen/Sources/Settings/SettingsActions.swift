@@ -347,29 +347,19 @@ extension SettingsScreen {
         }
     }
 
-    /// Today's Add Account (PSA:225-263): the Premium limit screen at the limit (`settingsAddAccountLimit`), else a new
-    /// authorization.
+    /// Add Account uses the same fixed cap as the legacy Settings screen.
     func addAccount() {
         let context = self.context
         let _ = (activeAccountsAndPeers(context: context)
         |> take(1)
-        |> deliverOnMainQueue).startStandalone(next: { accountAndPeer, accountsAndPeers in
-            let current = SettingsAccountKind(isPremium: accountAndPeer?.1.isPremium == true, isTest: context.account.testingEnvironment)
-            let others = accountsAndPeers.map { SettingsAccountKind(isPremium: $0.1.isPremium, isTest: $0.0.account.testingEnvironment) }
-            let limit = settingsAddAccountLimit(current: current, others: others)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] _, accountsAndPeers in
+            guard let self else { return }
+            let others = accountsAndPeers.map { SettingsAccountKind(isTest: $0.0.account.testingEnvironment) }
+            let limit = settingsAddAccountLimit(others: others, maximumAccounts: maximumNumberOfAccounts)
             if limit.reached {
-                var replaceImpl: ((ViewController) -> Void)?
-                let controller = PremiumLimitScreen(context: context, subject: .accounts, count: Int32(limit.count), action: {
-                    let controller = PremiumIntroScreen(context: context, source: .accounts)
-                    replaceImpl?(controller)
-                    return true
-                })
-                replaceImpl = { [weak controller] c in
-                    controller?.replace(with: c)
-                }
-                if let navigationController = context.sharedContext.mainWindow?.viewController as? NavigationController {
-                    navigationController.pushViewController(controller)
-                }
+                self.present(textAlertController(sharedContext: context.sharedContext, title: "Account Limit Reached", text: "Mellowsgram supports up to \(maximumNumberOfAccounts) connected accounts.", actions: [
+                    TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
+                ]), in: .window(.root))
             } else {
                 context.sharedContext.beginNewAuth(testingEnvironment: context.account.testingEnvironment)
             }

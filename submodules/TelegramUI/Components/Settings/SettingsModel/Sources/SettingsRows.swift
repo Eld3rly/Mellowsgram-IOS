@@ -255,31 +255,18 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
 
 /// An account as the Add Account limit counts it.
 public struct SettingsAccountKind: Equatable {
-    public var isPremium: Bool
     public var isTest: Bool
 
-    public init(isPremium: Bool, isTest: Bool) {
-        self.isPremium = isPremium
+    public init(isTest: Bool) {
         self.isTest = isTest
     }
 }
 
-/// Today's Add Account limit (`PeerInfoScreenSettingsActions.swift`, `.addAccount`): 3 accounts, or 4 when this account
-/// (outside the test environment) or any other non-test account is Premium; test accounts are not counted. `count` is
-/// what the limit screen shows.
-public func settingsAddAccountLimit(current: SettingsAccountKind, others: [SettingsAccountKind]) -> (count: Int, limit: Int, reached: Bool) {
-    var limit = 3
-    if current.isPremium && !current.isTest {
-        limit = 4
-    }
-    var count = 1
-    for other in others where !other.isTest {
-        if other.isPremium {
-            limit = 4
-        }
-        count += 1
-    }
-    return (count, limit, count >= limit)
+/// Count connected accounts as the legacy Settings path does. The caller supplies
+/// AccountUtils.maximumNumberOfAccounts so both Settings screens use the same cap.
+public func settingsAddAccountLimit(others: [SettingsAccountKind], maximumAccounts: Int) -> (count: Int, reached: Bool) {
+    let count = 1 + others.filter { !$0.isTest }.count
+    return (count, count >= maximumAccounts)
 }
 
 /// The Settings tab's badge (today's tab item).
