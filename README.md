@@ -7,6 +7,13 @@
   <p>The familiar iPhone and iPad client, with Ghost Mode, deleted messages, edit history and a look of your own.</p>
 
   <p>
+    <a href="https://github.com/Eld3rly/Mellowsgram-IOS/releases/latest"><img src="https://img.shields.io/github/v/release/Eld3rly/Mellowsgram-IOS?style=for-the-badge&amp;label=release&amp;color=B99BE9&amp;logo=github" alt="Latest release"></a>
+    <a href="https://github.com/Eld3rly/Mellowsgram-IOS/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Eld3rly/Mellowsgram-IOS/build.yml?branch=indev&amp;style=for-the-badge&amp;label=indev%20build&amp;logo=githubactions" alt="InDev build status"></a>
+    <a href="https://github.com/TelegramMessenger/Telegram-iOS"><img src="https://img.shields.io/badge/based%20on-Telegram%20iOS-2AABEE?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Based on Telegram iOS"></a>
+    <a href="https://t.me/mellowsgram"><img src="https://img.shields.io/badge/Telegram-Channel-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Telegram channel"></a>
+  </p>
+
+  <p>
     <a href="https://mellowsgram.cc/en/"><strong>📲 Get Mellowsgram</strong></a>
     · <a href="https://t.me/mellowsgram">Telegram channel</a>
     · <a href="README-RU.md">Russian</a>
@@ -29,7 +36,7 @@ Mellowsgram builds on the open-source Telegram iOS client. It keeps the interfac
 
 ## Install
 
-Visit [mellowsgram.cc](https://mellowsgram.cc/en/) and choose **AltStore Classic**, **SideStore** or **LiveContainer**. You can also download the IPA there.
+Visit [mellowsgram.cc](https://mellowsgram.cc/en/) and choose **AltStore Classic**, **SideStore** or **LiveContainer**. You can also download the IPA from the site or from **Assets** on the [latest GitHub release](https://github.com/Eld3rly/Mellowsgram-IOS/releases/latest).
 
 For updates, follow [@mellowsgram](https://t.me/mellowsgram).
 

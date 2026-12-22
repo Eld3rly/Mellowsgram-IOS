@@ -7,6 +7,13 @@
   <p>Привычный клиент для iPhone и iPad — с Ghost Mode, историей удалений и правок, интерфейсом под себя.</p>
 
   <p>
+    <a href="https://github.com/Eld3rly/Mellowsgram-IOS/releases/latest"><img src="https://img.shields.io/github/v/release/Eld3rly/Mellowsgram-IOS?style=for-the-badge&amp;label=release&amp;color=B99BE9&amp;logo=github" alt="Последний релиз"></a>
+    <a href="https://github.com/Eld3rly/Mellowsgram-IOS/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/Eld3rly/Mellowsgram-IOS/build.yml?branch=indev&amp;style=for-the-badge&amp;label=indev%20build&amp;logo=githubactions" alt="Статус сборки InDev"></a>
+    <a href="https://github.com/TelegramMessenger/Telegram-iOS"><img src="https://img.shields.io/badge/based%20on-Telegram%20iOS-2AABEE?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="На основе Telegram iOS"></a>
+    <a href="https://t.me/mellowsgram"><img src="https://img.shields.io/badge/Telegram-Channel-26A5E4?style=for-the-badge&amp;logo=telegram&amp;logoColor=white" alt="Канал в Telegram"></a>
+  </p>
+
+  <p>
     <a href="https://mellowsgram.cc/"><strong>📲 Скачать Mellowsgram</strong></a>
     · <a href="https://t.me/mellowsgram">Наш канал</a>
     · <a href="README.md">English</a>
@@ -29,7 +36,7 @@
 
 ## Как установить
 
-Открой [mellowsgram.cc](https://mellowsgram.cc/) и выбери **AltStore Classic**, **SideStore** или **LiveContainer**. Там же можно скачать IPA напрямую.
+Открой [mellowsgram.cc](https://mellowsgram.cc/) и выбери **AltStore Classic**, **SideStore** или **LiveContainer**. IPA можно скачать на сайте или в разделе **Assets** [последнего релиза на GitHub](https://github.com/Eld3rly/Mellowsgram-IOS/releases/latest).
 
 Новости и обновления — в [@mellowsgram](https://t.me/mellowsgram).
 
