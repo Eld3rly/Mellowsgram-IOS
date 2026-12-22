@@ -18,6 +18,71 @@ BASE_URL = "https://source.mellowsgram.cc"
 BUNDLE_ID = "com.mellowsgram.ios"
 MAX_VERSIONS = 10
 TAG = re.compile(r"v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
+SOURCE_SUBTITLE = "Telegram на твоих условиях"
+SOURCE_DESCRIPTION = (
+    "Mellowsgram — знакомый Telegram для iOS с большим контролем над приватностью и перепиской. "
+    "Ghost Mode, локальная история удалённых сообщений и правок, до 32 аккаунтов без Premium, "
+    "расширенные профили и гибкая настройка интерфейса. Здесь публикуются только релизные версии "
+    "для AltStore и SideStore."
+)
+APP_SUBTITLE = "Приватность и больше свободы"
+APP_DESCRIPTION = """Telegram на твоих условиях. Mellowsgram сохраняет знакомый интерфейс iOS и даёт больше контроля над приватностью, историей чатов и внешним видом.
+
+👻 Ghost Mode
+Отдельно управляй отметками прочтения, просмотрами историй, онлайном и индикатором набора текста.
+
+🗂 История чатов
+Уже полученные сообщения остаются в локальном архиве после удаления. История правок показывает предыдущие версии текста. Данные хранятся отдельно для каждого аккаунта; секретные и эфемерные сообщения исключены.
+
+👥 До 32 аккаунтов
+Подключай аккаунты без ограничения Telegram Premium.
+
+🎨 Под себя
+Альтернативные иконки, шрифт Monocraft, цвета, вкладки, папки и настройки списка чатов. В профилях доступны ID, даты регистрации и создания чатов.
+
+⚡ Каждый день удобнее
+HD-фото, перевод, расшифровка голосовых, дополнительные действия с сообщениями и уведомления через Bark после настройки relay.
+
+Добавь этот источник в AltStore или SideStore, чтобы получать релизные версии Mellowsgram."""
+
+
+def version_description(version: str) -> str:
+    return (
+        f"Mellowsgram v{version}: Ghost Mode, локальная история удалённых сообщений и правок, "
+        "до 32 аккаунтов и гибкая настройка интерфейса."
+    )
+
+
+def update_description(source: dict, app: dict) -> None:
+    source["subtitle"] = SOURCE_SUBTITLE
+    source["description"] = SOURCE_DESCRIPTION
+    app["subtitle"] = APP_SUBTITLE
+    app["localizedDescription"] = APP_DESCRIPTION
+
+
+def save_source(source_path: Path, source: dict) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=ROOT, prefix=".source-", delete=False) as output:
+        json.dump(source, output, ensure_ascii=False, indent=2)
+        output.write("\n")
+        temporary_path = Path(output.name)
+    temporary_path.chmod(0o644)
+    os.replace(temporary_path, source_path)
+
+
+def refresh_description() -> None:
+    source_path = ROOT / "source.json"
+    source = json.loads(source_path.read_text(encoding="utf-8"))
+    if source.get("name") != "Mellowsgram":
+        raise ValueError("unexpected release source")
+    app = next((value for value in source.get("apps", []) if value.get("bundleIdentifier") == BUNDLE_ID), None)
+    if app is None:
+        raise ValueError("Mellowsgram app is missing from release source")
+    update_description(source, app)
+    for release in app.get("versions", []):
+        description = release.get("localizedDescription")
+        if release.get("version") and isinstance(description, str) and " release from commit " in description:
+            release["localizedDescription"] = version_description(release["version"])
+    save_source(source_path, source)
 
 
 def version_key(release: dict) -> tuple[int, int, int]:
@@ -68,8 +133,8 @@ def publish(staged_ipa: Path, tag: str, run_id: str, commit: str) -> Path:
     else:
         source = {
             "name": "Mellowsgram",
-            "subtitle": "Release builds for iOS",
-            "description": "Stable Mellowsgram releases for AltStore and SideStore.",
+            "subtitle": SOURCE_SUBTITLE,
+            "description": SOURCE_DESCRIPTION,
             "iconURL": f"{BASE_URL}/icon.png",
             "website": "https://github.com/Eld3rly/Mellowsgram-IOS",
             "tintColor": "#B99BE9",
@@ -87,8 +152,6 @@ def publish(staged_ipa: Path, tag: str, run_id: str, commit: str) -> Path:
     app.update({
         "name": "Mellowsgram",
         "developerName": "Mellowsgram",
-        "subtitle": "Telegram iOS client",
-        "localizedDescription": "Mellowsgram release build. Install with AltStore or SideStore.",
         "iconURL": f"{BASE_URL}/icon.png",
         "tintColor": "#B99BE9",
         "category": "social",
@@ -102,7 +165,7 @@ def publish(staged_ipa: Path, tag: str, run_id: str, commit: str) -> Path:
         "buildVersion": build,
         "marketingVersion": f"Mellowsgram v{version}",
         "date": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "localizedDescription": f"Mellowsgram v{version} release from commit {commit[:12]} (Actions run {run_id}).",
+        "localizedDescription": version_description(version),
         "downloadURL": f"{BASE_URL}/ipa/{filename}",
         "size": staged_ipa.stat().st_size,
         "minOSVersion": str(info["MinimumOSVersion"]),
@@ -111,18 +174,14 @@ def publish(staged_ipa: Path, tag: str, run_id: str, commit: str) -> Path:
     versions = [release] + [value for value in previous if value.get("version") != version]
     versions.sort(key=version_key, reverse=True)
     app["versions"] = versions[:MAX_VERSIONS]
+    update_description(source, app)
 
     if destination.exists():
         staged_ipa.unlink()
     else:
         os.replace(staged_ipa, destination)
     destination.chmod(0o644)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=ROOT, prefix=".source-", delete=False) as output:
-        json.dump(source, output, ensure_ascii=False, indent=2)
-        output.write("\n")
-        temporary_path = Path(output.name)
-    temporary_path.chmod(0o644)
-    os.replace(temporary_path, source_path)
+    save_source(source_path, source)
     retained_urls = {value["downloadURL"] for value in app["versions"]}
     for old_release in previous:
         url = old_release.get("downloadURL", "")
@@ -136,11 +195,20 @@ def publish(staged_ipa: Path, tag: str, run_id: str, commit: str) -> Path:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ipa", required=True, type=Path)
-    parser.add_argument("--tag", required=True)
-    parser.add_argument("--run-id", required=True)
-    parser.add_argument("--commit", required=True)
+    parser.add_argument("--ipa", type=Path)
+    parser.add_argument("--tag")
+    parser.add_argument("--run-id")
+    parser.add_argument("--commit")
+    parser.add_argument("--refresh-description", action="store_true")
     args = parser.parse_args()
+    if args.refresh_description:
+        if any(value is not None for value in (args.ipa, args.tag, args.run_id, args.commit)):
+            parser.error("--refresh-description cannot be combined with release arguments")
+        refresh_description()
+        print("Updated release source description")
+        return
+    if any(value is None for value in (args.ipa, args.tag, args.run_id, args.commit)):
+        parser.error("--ipa, --tag, --run-id and --commit are required to publish a release")
     destination = publish(args.ipa, args.tag, args.run_id, args.commit)
     print(f"Published {destination.name} ({destination.stat().st_size} bytes)")
 

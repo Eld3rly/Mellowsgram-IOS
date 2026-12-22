@@ -40,6 +40,10 @@ class ReleasePublisherTests(unittest.TestCase):
         self.assertEqual(source["apps"][0]["versions"][0]["version"], "1.0.0")
         self.assertEqual(source["apps"][0]["versions"][0]["downloadURL"],
                          "https://source.mellowsgram.cc/ipa/Mellowsgram-1.0.0-10111.ipa")
+        self.assertEqual(source["subtitle"], publish_release.SOURCE_SUBTITLE)
+        self.assertEqual(source["apps"][0]["localizedDescription"], publish_release.APP_DESCRIPTION)
+        self.assertEqual(source["apps"][0]["versions"][0]["localizedDescription"],
+                         publish_release.version_description("1.0.0"))
         self.assertNotIn("indev", json.dumps(source))
 
     def test_rejects_ipa_with_other_version(self):
@@ -52,6 +56,32 @@ class ReleasePublisherTests(unittest.TestCase):
         second = publish_release.publish(self.ipa(), "v1.0.0", "123", "a" * 40)
         self.assertEqual(first, second)
         self.assertEqual(len(json.loads((self.root / "source.json").read_text())["apps"][0]["versions"]), 1)
+
+    def test_refresh_description_preserves_published_release(self):
+        destination = publish_release.publish(self.ipa(), "v1.0.0", "123", "a" * 40)
+        source_path = self.root / "source.json"
+        source = json.loads(source_path.read_text(encoding="utf-8"))
+        original_release = source["apps"][0]["versions"][0].copy()
+        source["subtitle"] = "Old source subtitle"
+        source["description"] = "Old source description"
+        source["apps"][0]["localizedDescription"] = "Old app description"
+        source["apps"][0]["versions"][0]["localizedDescription"] = (
+            "Mellowsgram v1.0.0 release from commit aaaaaaaaaaaa (Actions run 123)."
+        )
+        source_path.write_text(json.dumps(source), encoding="utf-8")
+
+        publish_release.refresh_description()
+
+        refreshed = json.loads(source_path.read_text(encoding="utf-8"))
+        self.assertEqual(refreshed["subtitle"], publish_release.SOURCE_SUBTITLE)
+        self.assertEqual(refreshed["description"], publish_release.SOURCE_DESCRIPTION)
+        self.assertEqual(refreshed["apps"][0]["localizedDescription"], publish_release.APP_DESCRIPTION)
+        self.assertIn("32 аккаунтов", refreshed["apps"][0]["localizedDescription"])
+        release = refreshed["apps"][0]["versions"][0]
+        self.assertEqual(release["localizedDescription"], publish_release.version_description("1.0.0"))
+        for field in ("version", "buildVersion", "downloadURL", "size", "date"):
+            self.assertEqual(release[field], original_release[field])
+        self.assertTrue(destination.is_file())
 
 
 if __name__ == "__main__":
