@@ -245,19 +245,24 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                     let fileReference: FileMediaReference = .message(message: MessageReference(params.message), media: file)
                     let fetch = params.context.engine.resources.fetch(reference: fileReference.resourceReference(file.resource), userLocation: .peer(params.message.id.peerId), userContentType: .file).start()
                     let _ = (params.context.engine.resources.data(resource: EngineMediaResource(file.resource), waitUntilFetchStatus: true)
+                    |> filter { $0.isComplete }
+                    |> map { Optional($0) }
                     |> take(1)
+                    |> timeout(60.0, queue: .mainQueue(), alternate: .single(nil))
                     |> deliverOnMainQueue).startStandalone(next: { data in
                         fetch.dispose()
                         guard let presenting = params.navigationController?.topViewController else { return }
-                        let sourceURL = URL(fileURLWithPath: data.path)
-                        if data.isComplete, ((try? sourceURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max) <= MellowsgramPluginPackage.maxBytes,
-                           let source = try? Data(contentsOf: sourceURL) {
-                            mellowsgramOfferPluginInstall(data: source, presenting: presenting, languageCode: languageCode)
-                        } else {
-                            let alert = UIAlertController(title: "Plugin download failed", message: nil, preferredStyle: .alert)
-                            alert.addAction(UIAlertAction(title: "OK", style: .default))
-                            presenting.present(alert, animated: true)
+                        if let data {
+                            let sourceURL = URL(fileURLWithPath: data.path)
+                            if ((try? sourceURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max) <= MellowsgramPluginPackage.maxBytes,
+                               let source = try? Data(contentsOf: sourceURL) {
+                                mellowsgramOfferPluginInstall(data: source, presenting: presenting, languageCode: languageCode)
+                                return
+                            }
                         }
+                        let alert = UIAlertController(title: "Plugin download failed", message: nil, preferredStyle: .alert)
+                        alert.addAction(UIAlertAction(title: "OK", style: .default))
+                        presenting.present(alert, animated: true)
                     })
                     return true
                 }
