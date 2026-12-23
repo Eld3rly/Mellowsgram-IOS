@@ -232,7 +232,7 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
                 params.present(controller, nil, .window(.root))
                 return true
             case let .document(file, immediateShare):
-                if file.fileName?.lowercased().hasSuffix(".plugin") == true {
+                if !immediateShare, file.fileName?.lowercased().hasSuffix(".plugin") == true {
                     let languageCode = params.context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
                     if let size = file.size, size > Int64(MellowsgramPluginPackage.maxBytes) {
                         if let presenting = params.navigationController?.topViewController {

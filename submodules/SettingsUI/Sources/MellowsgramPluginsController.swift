@@ -51,7 +51,10 @@ private final class MellowsgramPluginPickerDelegate: NSObject, UIDocumentPickerD
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        if let url = urls.first { self.selected(url) }
+        if let url = urls.first {
+            let selected = self.selected
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { selected(url) }
+        }
     }
 }
 
@@ -162,8 +165,11 @@ public func mellowsgramPluginsController(context: AccountContext) -> ViewControl
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         guard let controller = weakController else { return }
         let languageCode = context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
-        guard let package = try? MellowsgramPluginPackage(url: url) else {
-            let alert = UIAlertController(title: pluginText("Choose a .plugin file", "Выберите .plugin файл", languageCode: languageCode), message: nil, preferredStyle: .alert)
+        let package: MellowsgramPluginPackage
+        do {
+            package = try MellowsgramPluginPackage(url: url)
+        } catch {
+            let alert = UIAlertController(title: pluginText("Invalid plugin", "Некорректный плагин", languageCode: languageCode), message: error.localizedDescription, preferredStyle: .alert)
             alert.addAction(UIAlertAction(title: "OK", style: .default))
             controller.present(alert, animated: true)
             return
