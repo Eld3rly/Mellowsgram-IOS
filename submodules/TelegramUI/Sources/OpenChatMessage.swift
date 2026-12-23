@@ -234,9 +234,20 @@ func openChatMessageImpl(_ params: OpenChatMessageParams) -> Bool {
             case let .document(file, immediateShare):
                 if file.fileName?.lowercased().hasSuffix(".plugin") == true {
                     let languageCode = params.context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
+                    if let size = file.size, size > Int64(MellowsgramPluginPackage.maxBytes) {
+                        if let presenting = params.navigationController?.topViewController {
+                            let alert = UIAlertController(title: "Plugin is too large", message: "Maximum size: 512 KB", preferredStyle: .alert)
+                            alert.addAction(UIAlertAction(title: "OK", style: .default))
+                            presenting.present(alert, animated: true)
+                        }
+                        return true
+                    }
+                    let fileReference: FileMediaReference = .message(message: MessageReference(params.message), media: file)
+                    let fetch = params.context.engine.resources.fetch(reference: fileReference.resourceReference(file.resource), userLocation: .peer(params.message.id.peerId), userContentType: .file).start()
                     let _ = (params.context.engine.resources.data(resource: EngineMediaResource(file.resource), waitUntilFetchStatus: true)
                     |> take(1)
                     |> deliverOnMainQueue).startStandalone(next: { data in
+                        fetch.dispose()
                         guard let presenting = params.navigationController?.topViewController else { return }
                         let sourceURL = URL(fileURLWithPath: data.path)
                         if data.isComplete, ((try? sourceURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max) <= MellowsgramPluginPackage.maxBytes,
