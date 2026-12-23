@@ -1,6 +1,5 @@
 import Foundation
 import JavaScriptCore
-import Postbox
 
 @objc private protocol MellowsgramPluginHostExports: JSExport {
     func on(_ event: String, _ callback: JSValue)
@@ -129,7 +128,7 @@ final class MellowsgramPluginRuntime {
 
     fileprivate func sendText(accountId: String, peerId: String, text: String) {
         guard self.hasPermission(.messagesSend), let account = Int64(accountId), let peer = Int64(peerId) else { return }
-        self.manager?.sendText(accountId: account, peerId: PeerId(peer), text: text)
+        self.manager?.sendText(accountId: account, peerId: peer, text: text)
     }
 
     fileprivate func storageGet(key: String) -> String? {

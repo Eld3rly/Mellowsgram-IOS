@@ -7,7 +7,6 @@ swift_library(
     copts = ["-warnings-as-errors"],
     linkopts = ["-framework", "JavaScriptCore"],
     deps = [
-        "//submodules/Postbox:Postbox",
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
     ],
     visibility = ["//submodules/SettingsUI:__pkg__", "//submodules/TelegramUI:__pkg__"],

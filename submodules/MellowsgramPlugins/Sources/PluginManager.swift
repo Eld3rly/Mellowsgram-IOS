@@ -1,5 +1,4 @@
 import Foundation
-import Postbox
 import SwiftSignalKit
 
 public struct MellowsgramPluginSnapshot: Equatable {
@@ -14,14 +13,42 @@ public struct MellowsgramPluginMenuItem {
     public let title: String
 }
 
+public struct MellowsgramPluginMessageSnapshot {
+    public let kind: String
+    public let peerId: Int64
+    public let messageId: Int32
+    public let namespace: Int32
+    public let authorId: Int64?
+    public let text: String
+    public let previousText: String?
+    public let timestamp: Int32
+    public let incoming: Bool
+    public let source: String
+
+    public init(kind: String, peerId: Int64, messageId: Int32, namespace: Int32, authorId: Int64?, text: String, previousText: String?, timestamp: Int32, incoming: Bool, source: String) {
+        self.kind = kind
+        self.peerId = peerId
+        self.messageId = messageId
+        self.namespace = namespace
+        self.authorId = authorId
+        self.text = text
+        self.previousText = previousText
+        self.timestamp = timestamp
+        self.incoming = incoming
+        self.source = source
+    }
+}
+
 public struct MellowsgramPluginAccount {
     public let id: Int64
-    public let postbox: Postbox
-    public let sendText: (PeerId, String) -> Void
+    public let sourceIdentity: AnyObject
+    public let messageEvents: Signal<MellowsgramPluginMessageSnapshot, NoError>
+    public let sendText: (Int64, String) -> Void
 
-    public init(id: Int64, postbox: Postbox, sendText: @escaping (PeerId, String) -> Void) {
+    public init(id: Int64, sourceIdentity: AnyObject, messageEvents: Signal<MellowsgramPluginMessageSnapshot, NoError>, sendText: @escaping (Int64, String) -> Void) {
         self.id = id
-        self.postbox = postbox
+        self.sourceIdentity = sourceIdentity
+        self.messageEvents = messageEvents
         self.sendText = sendText
     }
 }
@@ -35,12 +62,12 @@ public final class MellowsgramPluginManager {
     public static let shared = MellowsgramPluginManager()
 
     private final class AccountConnection {
-        let postbox: Postbox
-        var sendText: (PeerId, String) -> Void
+        let sourceIdentity: AnyObject
+        var sendText: (Int64, String) -> Void
         let disposable: Disposable
 
-        init(postbox: Postbox, sendText: @escaping (PeerId, String) -> Void, disposable: Disposable) {
-            self.postbox = postbox
+        init(sourceIdentity: AnyObject, sendText: @escaping (Int64, String) -> Void, disposable: Disposable) {
+            self.sourceIdentity = sourceIdentity
             self.sendText = sendText
             self.disposable = disposable
         }
@@ -150,17 +177,17 @@ public final class MellowsgramPluginManager {
         let removed = self.accounts.keys.filter { !ids.contains($0) }
         let old = removed.compactMap { self.accounts.removeValue(forKey: $0) }
         for account in active {
-            if let connection = self.accounts[account.id], connection.postbox === account.postbox {
+            if let connection = self.accounts[account.id], connection.sourceIdentity === account.sourceIdentity {
                 connection.sendText = account.sendText
                 continue
             }
             if let previous = self.accounts.removeValue(forKey: account.id) {
                 previous.disposable.dispose()
             }
-            let disposable = account.postbox.mellowsgramPluginMessageEvents.start(next: { [weak self] event in
+            let disposable = account.messageEvents.start(next: { [weak self] event in
                 self?.deliverMessage(accountId: account.id, event: event)
             })
-            self.accounts[account.id] = AccountConnection(postbox: account.postbox, sendText: account.sendText, disposable: disposable)
+            self.accounts[account.id] = AccountConnection(sourceIdentity: account.sourceIdentity, sendText: account.sendText, disposable: disposable)
         }
         self.lock.unlock()
         for connection in old { connection.disposable.dispose() }
@@ -173,12 +200,12 @@ public final class MellowsgramPluginManager {
         return result
     }
 
-    public func performMenuItem(_ item: MellowsgramPluginMenuItem, accountId: Int64, peerId: PeerId, messageId: MessageId) {
+    public func performMenuItem(_ item: MellowsgramPluginMenuItem, accountId: Int64, peerId: Int64, messageId: Int32) {
         self.lock.lock()
         let runtime = self.runtimes[item.pluginId]
         self.lock.unlock()
         runtime?.emit("menu.\(item.id)", payload: [
-            "accountId": String(accountId), "peerId": String(peerId.toInt64()), "messageId": messageId.id
+            "accountId": String(accountId), "peerId": String(peerId), "messageId": messageId
         ])
     }
 
@@ -253,7 +280,7 @@ public final class MellowsgramPluginManager {
         self.publishSnapshots()
     }
 
-    func sendText(accountId: Int64, peerId: PeerId, text: String) {
+    func sendText(accountId: Int64, peerId: Int64, text: String) {
         self.lock.lock()
         let send = self.accounts[accountId]?.sendText
         self.lock.unlock()
@@ -280,23 +307,23 @@ public final class MellowsgramPluginManager {
         }
     }
 
-    private func deliverMessage(accountId: Int64, event: MellowsgramPluginMessageEvent) {
+    private func deliverMessage(accountId: Int64, event: MellowsgramPluginMessageSnapshot) {
         self.lock.lock()
         let active = self.runtimes.values.filter { $0.hasPermission(.messagesRead) }
         self.lock.unlock()
         let payload: [String: Any] = [
             "accountId": String(accountId),
-            "peerId": String(event.messageId.peerId.toInt64()),
-            "messageId": event.messageId.id,
-            "namespace": event.messageId.namespace,
-            "authorId": event.authorId.map { String($0.toInt64()) as Any } ?? NSNull(),
+            "peerId": String(event.peerId),
+            "messageId": event.messageId,
+            "namespace": event.namespace,
+            "authorId": event.authorId.map { String($0) as Any } ?? NSNull(),
             "text": event.text,
             "previousText": event.previousText.map { $0 as Any } ?? NSNull(),
             "timestamp": event.timestamp,
             "incoming": event.incoming,
             "source": event.source
         ]
-        for runtime in active { runtime.emit("message.\(event.kind.rawValue)", payload: payload) }
+        for runtime in active { runtime.emit("message.\(event.kind)", payload: payload) }
     }
 
     private func persistEnabledLocked() {

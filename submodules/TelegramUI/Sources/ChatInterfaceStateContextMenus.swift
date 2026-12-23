@@ -1234,7 +1234,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                 actions.append(.action(ContextMenuActionItem(text: item.title, icon: { theme in
                     return generateTintedImage(image: UIImage(systemName: "puzzlepiece.extension"), color: theme.actionSheet.primaryTextColor)
                 }, action: { _, f in
-                    MellowsgramPluginManager.shared.performMenuItem(item, accountId: context.account.id.int64, peerId: message.id.peerId, messageId: message.id)
+                    MellowsgramPluginManager.shared.performMenuItem(item, accountId: context.account.id.int64, peerId: message.id.peerId.toInt64(), messageId: message.id.id)
                     f(.default)
                 })))
             }

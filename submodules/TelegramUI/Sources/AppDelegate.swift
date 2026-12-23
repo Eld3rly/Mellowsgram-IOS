@@ -1300,8 +1300,23 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             self.mellowsgramPluginAccountsDisposable.set((sharedContext.activeAccountContexts |> deliverOnMainQueue).start(next: { _, contexts, _ in
                 let active = contexts.map { _, accountContext in
                     let account = accountContext.account
-                    return MellowsgramPluginAccount(id: account.id.int64, postbox: account.postbox, sendText: { peerId, text in
-                        let _ = enqueueMessages(account: account, peerId: peerId, messages: [EnqueueMessage.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).start()
+                    let messageEvents = account.postbox.mellowsgramPluginMessageEvents
+                    |> map { event -> MellowsgramPluginMessageSnapshot in
+                        return MellowsgramPluginMessageSnapshot(
+                            kind: event.kind.rawValue,
+                            peerId: event.messageId.peerId.toInt64(),
+                            messageId: event.messageId.id,
+                            namespace: event.messageId.namespace,
+                            authorId: event.authorId?.toInt64(),
+                            text: event.text,
+                            previousText: event.previousText,
+                            timestamp: event.timestamp,
+                            incoming: event.incoming,
+                            source: event.source
+                        )
+                    }
+                    return MellowsgramPluginAccount(id: account.id.int64, sourceIdentity: account.postbox, messageEvents: messageEvents, sendText: { peerId, text in
+                        let _ = enqueueMessages(account: account, peerId: PeerId(peerId), messages: [EnqueueMessage.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).start()
                     })
                 }
                 MellowsgramPluginManager.shared.attachAccounts(active)
