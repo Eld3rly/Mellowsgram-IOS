@@ -421,13 +421,16 @@ private final class MellowsgramHeaderItemNode: ListViewItemNode {
 
 private final class MellowsgramRootControllerArguments {
     let openCategory: (MellowsgramSettingsCategory, MellowsgramGlobalSettingKey?, MellowsgramAccountSetting?) -> Void
+    let openPlugins: () -> Void
     let openExternalUrl: (String) -> Void
 
     init(
         openCategory: @escaping (MellowsgramSettingsCategory, MellowsgramGlobalSettingKey?, MellowsgramAccountSetting?) -> Void,
+        openPlugins: @escaping () -> Void,
         openExternalUrl: @escaping (String) -> Void
     ) {
         self.openCategory = openCategory
+        self.openPlugins = openPlugins
         self.openExternalUrl = openExternalUrl
     }
 }
@@ -441,13 +444,14 @@ private enum MellowsgramRootControllerEntry: ItemListNodeEntry {
     case header
     case categoriesHeader
     case category(MellowsgramSettingsCategory)
+    case plugins
     case linksHeader
     case channel
     case github
 
     var section: ItemListSectionId {
         switch self {
-        case .header, .categoriesHeader, .category:
+        case .header, .categoriesHeader, .category, .plugins:
             return MellowsgramRootSection.categories.rawValue
         case .linksHeader, .channel, .github:
             return MellowsgramRootSection.links.rawValue
@@ -462,6 +466,8 @@ private enum MellowsgramRootControllerEntry: ItemListNodeEntry {
             return 2
         case let .category(category):
             return 3 + category.rawValue
+        case .plugins:
+            return 900
         case .linksHeader:
             return 1000
         case .channel:
@@ -512,6 +518,18 @@ private enum MellowsgramRootControllerEntry: ItemListNodeEntry {
                     arguments.openCategory(category, nil, nil)
                 }
             )
+        case .plugins:
+            return ItemListDisclosureItem(
+                presentationData: presentationData,
+                systemStyle: .glass,
+                icon: PresentationResourcesSettings.stickers,
+                title: mellowsgramText("Plugins", "Плагины", languageCode: languageCode),
+                label: "JavaScript",
+                sectionId: self.section,
+                style: .blocks,
+                disclosureStyle: .arrow,
+                action: arguments.openPlugins
+            )
         case .linksHeader:
             return ItemListSectionHeaderItem(presentationData: presentationData, text: mellowsgramText("Links", "Ссылки", languageCode: languageCode), sectionId: self.section)
         case .channel:
@@ -549,6 +567,7 @@ private enum MellowsgramRootControllerEntry: ItemListNodeEntry {
 private func mellowsgramRootControllerEntries() -> [MellowsgramRootControllerEntry] {
     return [.header, .categoriesHeader]
         + MellowsgramSettingsCategory.allCases.map { .category($0) }
+        + [.plugins]
         + [.linksHeader, .channel, .github]
 }
 
@@ -1875,11 +1894,15 @@ private func openMellowsgramExternalUrl(context: AccountContext, url: String, na
 
 public func mellowsgramSettingsController(context: AccountContext) -> ViewController {
     var openCategoryImpl: ((MellowsgramSettingsCategory, MellowsgramGlobalSettingKey?, MellowsgramAccountSetting?) -> Void)?
+    var openPluginsImpl: (() -> Void)?
     var openExternalUrlImpl: ((String) -> Void)?
 
     let arguments = MellowsgramRootControllerArguments(
         openCategory: { category, setting, accountSetting in
             openCategoryImpl?(category, setting, accountSetting)
+        },
+        openPlugins: {
+            openPluginsImpl?()
         },
         openExternalUrl: { url in
             openExternalUrlImpl?(url)
@@ -1911,6 +1934,9 @@ public func mellowsgramSettingsController(context: AccountContext) -> ViewContro
             return
         }
         navigationController.pushViewController(mellowsgramCategoryController(context: context, category: category, onlySetting: setting, onlyAccountSetting: accountSetting))
+    }
+    openPluginsImpl = { [weak controller] in
+        (controller?.navigationController as? NavigationController)?.pushViewController(mellowsgramPluginsController(context: context))
     }
     openExternalUrlImpl = { [weak controller] url in
         openMellowsgramExternalUrl(context: context, url: url, navigationController: controller?.navigationController as? NavigationController)

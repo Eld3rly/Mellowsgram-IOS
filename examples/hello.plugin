@@ -1,0 +1,18 @@
+/* mellowsgram-plugin
+{
+  "id": "example.hello",
+  "name": "Hello Plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "description": "Adds a message menu action and remembers the last chat",
+  "permissions": ["messages.read", "ui.menu", "storage"]
+}
+*/
+
+Mellowsgram.menu.add("hello", "Hello from plugin");
+Mellowsgram.on("menu.hello", event => {
+  Mellowsgram.log(`Hello from chat ${event.peerId}`);
+});
+Mellowsgram.on("message.added", event => {
+  Mellowsgram.storage.set("lastChat", event.peerId);
+});

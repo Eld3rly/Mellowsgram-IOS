@@ -2,6 +2,50 @@ import Foundation
 import SwiftSignalKit
 import MtProtoKit
 
+public enum MellowsgramNetworkPluginDirection {
+    case request
+    case response
+}
+
+/// A bounded bridge into the app's JavaScript plugin host. Extensions never install it.
+public enum MellowsgramNetworkPluginHooks {
+    public typealias Interceptor = (MellowsgramNetworkPluginDirection, String, Data, @escaping (Data) -> Void) -> Void
+    private static let lock = NSLock()
+    private static var current: Interceptor?
+
+    public static func install(_ interceptor: Interceptor?) {
+        self.lock.lock()
+        self.current = interceptor
+        self.lock.unlock()
+    }
+
+    fileprivate static func apply(_ direction: MellowsgramNetworkPluginDirection, method: String, data: Data) -> Data {
+        self.lock.lock()
+        let interceptor = self.current
+        self.lock.unlock()
+        guard let interceptor else { return data }
+        let resultLock = NSLock()
+        let ready = DispatchSemaphore(value: 0)
+        var result = data
+        var pending = true
+        interceptor(direction, method, data, { replacement in
+            resultLock.lock()
+            if pending {
+                result = replacement
+                pending = false
+                ready.signal()
+            }
+            resultLock.unlock()
+        })
+        if ready.wait(timeout: .now() + .milliseconds(50)) == .timedOut {
+            resultLock.lock()
+            pending = false
+            resultLock.unlock()
+        }
+        return result
+    }
+}
+
 /// Every request a `Network` sends, its main session's and its workers' (`Download`), passes through its gate on the way to
 /// the engine. The gate closes once the account is gone (`Network.closeForRemovedAccount`): each request still pending is
 /// cancelled in its engine and fails once with `NetworkRequestGate.closedError`, a definite error, so work that ends on an
@@ -88,11 +132,15 @@ final class NetworkRequestGate {
         self.pending[id] = entry
         self.lock.unlock()
 
+        let method = request.shortMetadata.functionName ?? "unknown"
+        let payload = MellowsgramNetworkPluginHooks.apply(.request, method: method, data: request.payload)
         let forwarded = NetworkEngineRequest(
-            payload: request.payload,
+            payload: payload,
             metadata: request.metadata,
             shortMetadata: request.shortMetadata,
-            parse: request.parse,
+            parse: { data in
+                return request.parse(MellowsgramNetworkPluginHooks.apply(.response, method: method, data: data))
+            },
             options: request.options,
             shouldContinueAfterError: { context in
                 return request.shouldContinueAfterError(context)
@@ -108,8 +156,8 @@ final class NetworkRequestGate {
             }
         )
         let cancel = service.add(forwarded)
-        if !entry.setCancel(cancel) && self.closed {
-            // The gate closed while the engine took the request: the close found no disposable to cancel it with.
+        if !entry.setCancel(cancel) {
+            // The gate closed or the caller cancelled while the plugin hook or engine took the request.
             cancel.dispose()
         }
         return ActionDisposable { [weak self] in

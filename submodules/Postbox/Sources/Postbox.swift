@@ -2144,6 +2144,7 @@ final class PostboxImpl {
     private var currentGroupIdsWithUpdatedReadStats = Set<PeerGroupId>()
 
     private let mellowsgramArchiveEventsPipe = ValuePipe<PeerId>()
+    fileprivate let mellowsgramPluginMessageEventsPipe = ValuePipe<MellowsgramPluginMessageEvent>()
     private var mellowsgramArchiveEnabled = true
     private var mellowsgramSaveEditedMessagesEnabled = true
     private var mellowsgramLocalDeletionIds = Set<MessageId>()
@@ -2756,6 +2757,9 @@ final class PostboxImpl {
         // A fill's own space's newest stored id before its page is stored (`.Fill`'s floor in that space).
         var fillSpaceNewestBefore: [PeerIdAndNamespace: MessageId.Id] = [:]
         for message in messages {
+            if case let .Id(id) = message.id, self.messageHistoryIndexTable.exists(id) {
+                preexisting.insert(id)
+            }
             if case let .Id(id) = message.id, self.keepsMessageHistoryAnchor(peerId: id.peerId, namespace: id.namespace) {
                 let key = PeerIdAndNamespace(peerId: id.peerId, namespace: id.namespace)
                 if anchorsBefore[key] == nil {
@@ -2766,9 +2770,6 @@ final class PostboxImpl {
                         fillSpaceNewestBefore[key] = self.newestStoredId(peerId: id.peerId, namespace: id.namespace, space: space, threadId: threadId)
                     }
                 }
-                if self.messageHistoryIndexTable.exists(id) {
-                    preexisting.insert(id)
-                }
             }
         }
         var addedMessagesByPeerId: [PeerId: [StoreMessage]] = [:]
@@ -2777,6 +2778,15 @@ final class PostboxImpl {
         })
         
         for (peerId, peerMessages) in addedMessagesByPeerId {
+            for message in peerMessages {
+                guard case let .Id(id) = message.id, !preexisting.contains(id) else {
+                    continue
+                }
+                let event = MellowsgramPluginMessageEvent(kind: .added, messageId: id, authorId: message.authorId, text: message.text, previousText: nil, timestamp: message.timestamp, incoming: message.flags.contains(.Incoming), source: "postbox")
+                self.addAfterCommitAction { [weak self] in
+                    self?.mellowsgramPluginMessageEventsPipe.putNext(event)
+                }
+            }
             var messagesByNamespace: [MessageId.Namespace: [StoreMessage]] = [:]
             for message in peerMessages {
                 if case let .Id(id) = message.id {
@@ -3182,9 +3192,6 @@ final class PostboxImpl {
     }
 
     private func archiveMellowsgramMessagesBeforeDeletion(_ indices: [MessageIndex]) {
-        guard self.mellowsgramArchiveEnabled else {
-            return
-        }
         let timestamp = Int32(Date().timeIntervalSince1970)
         for index in indices {
             // Local pending messages are removed when Telegram confirms the
@@ -3198,6 +3205,13 @@ final class PostboxImpl {
                 continue
             }
             if let message = self.messageHistoryTable.getMessage(index) {
+                let event = MellowsgramPluginMessageEvent(kind: .deleted, messageId: message.id, authorId: message.authorId, text: message.text, previousText: nil, timestamp: message.timestamp, incoming: message.flags.contains(.Incoming), source: "postbox")
+                self.addAfterCommitAction { [weak self] in
+                    self?.mellowsgramPluginMessageEventsPipe.putNext(event)
+                }
+                guard self.mellowsgramArchiveEnabled else {
+                    continue
+                }
                 guard !self.mellowsgramShouldSkipArchive(message) else {
                     continue
                 }
@@ -4067,6 +4081,12 @@ final class PostboxImpl {
         if let index = self.messageHistoryIndexTable.getIndex(id), let intermediateMessage = self.messageHistoryTable.getMessage(index) {
             let message = self.renderIntermediateMessage(intermediateMessage)
             if case let .update(updatedMessage) = update(message) {
+                if updatedMessage.text != intermediateMessage.text {
+                    let event = MellowsgramPluginMessageEvent(kind: .edited, messageId: id, authorId: updatedMessage.authorId, text: updatedMessage.text, previousText: intermediateMessage.text, timestamp: updatedMessage.timestamp, incoming: updatedMessage.flags.contains(.Incoming), source: "postbox")
+                    self.addAfterCommitAction { [weak self] in
+                        self?.mellowsgramPluginMessageEventsPipe.putNext(event)
+                    }
+                }
                 if self.mellowsgramSaveEditedMessagesEnabled && id.namespace == 0 && !self.mellowsgramShouldSkipArchive(intermediateMessage) {
                     self.mellowsgramMessageArchiveTable.archiveRevision(previousMessage: intermediateMessage, updatedMessage: updatedMessage, timestamp: Int32(Date().timeIntervalSince1970))
                     self.addAfterCommitAction { [weak self] in
@@ -6484,6 +6504,13 @@ public class Postbox {
     public func setMellowsgramArchiveSettings(saveDeletedMessages: Bool, saveEditedMessages: Bool) {
         self.impl.with { impl in
             impl.setMellowsgramArchiveSettings(saveDeletedMessages: saveDeletedMessages, saveEditedMessages: saveEditedMessages)
+        }
+    }
+
+    /// Emits committed message changes. Subscribers must move plugin work off the Postbox queue.
+    public var mellowsgramPluginMessageEvents: Signal<MellowsgramPluginMessageEvent, NoError> {
+        return self.impl.signalWith { (impl, subscriber: Subscriber<MellowsgramPluginMessageEvent, NoError>) in
+            return impl.mellowsgramPluginMessageEventsPipe.signal().start(next: subscriber.putNext)
         }
     }
 

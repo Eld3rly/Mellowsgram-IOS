@@ -104,6 +104,13 @@ jobs:
           for source in \
             submodules/AccountContext/Sources/FetchMediaUtils.swift \
             submodules/Postbox/Sources/MellowsgramMessageArchiveVisibility.swift \
+            submodules/Postbox/Sources/MellowsgramPluginMessageEvent.swift \
+            submodules/MellowsgramPlugins/Sources/PluginPackage.swift \
+            submodules/MellowsgramPlugins/Sources/PluginManager.swift \
+            submodules/MellowsgramPlugins/Sources/PluginRuntime.swift \
+            submodules/SettingsUI/Sources/MellowsgramPluginsController.swift \
+            submodules/TelegramCore/Sources/Network/NetworkRequestGate.swift \
+            submodules/TelegramUI/Sources/OpenChatMessage.swift \
             submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift \
             submodules/TelegramUI/Components/Chat/ChatMessageAttachedContentNode/Sources/ChatMessageAttachedContentNode.swift \
             submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift \

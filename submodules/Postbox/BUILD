@@ -19,6 +19,7 @@ package_group(
         "//submodules/GalleryUI",
         "//submodules/LegacyMediaPickerUI",
         "//submodules/MediaPlayer",
+        "//submodules/MellowsgramPlugins",
         "//submodules/PassportUI",
         "//submodules/PhotoResources",
         "//submodules/PremiumUI",

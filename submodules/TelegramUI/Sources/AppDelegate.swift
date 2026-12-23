@@ -2,6 +2,7 @@ import UIKit
 import SwiftSignalKit
 import Display
 import TelegramCore
+import MellowsgramPlugins
 import UserNotifications
 import Intents
 import Postbox
@@ -269,6 +270,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var openChatWhenReadyChatReadHold: NotificationOpenChatReadHold?
     private let openUrlWhenReadyDisposable = MetaDisposable()
     private let mellowsgramNotificationOpenDisposable = MetaDisposable()
+    private let mellowsgramPluginAccountsDisposable = MetaDisposable()
     
     private let badgeDisposable = MetaDisposable()
     private let quickActionsDisposable = MetaDisposable()
@@ -1292,6 +1294,19 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             }
             
+            MellowsgramNetworkPluginHooks.install { direction, method, data, completion in
+                MellowsgramPluginManager.shared.intercept(direction: direction == .request ? .request : .response, method: method, data: data, completion: completion)
+            }
+            self.mellowsgramPluginAccountsDisposable.set((sharedContext.activeAccountContexts |> deliverOnMainQueue).start(next: { _, contexts, _ in
+                let active = contexts.map { _, accountContext in
+                    let account = accountContext.account
+                    return MellowsgramPluginAccount(id: account.id.int64, postbox: account.postbox, sendText: { peerId, text in
+                        let _ = enqueueMessages(account: account, peerId: peerId, messages: [EnqueueMessage.message(text: text, attributes: [], inlineStickers: [:], mediaReference: nil, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: nil, correlationId: nil, bubbleUpEmojiOrStickersets: [])]).start()
+                    })
+                }
+                MellowsgramPluginManager.shared.attachAccounts(active)
+            }))
+
             let notificationManager = SharedNotificationManager(episodeId: self.episodeId, application: application, clearNotificationsManager: clearNotificationsManager, inForeground: applicationBindings.applicationInForeground, accounts: sharedContext.activeAccountContexts |> map { primary, accounts, _ in accounts.map({ ($0.1.account, $0.1.account.id == primary?.account.id) }) }, pollLiveLocationOnce: { accountId in
                 let _ = (self.context.get()
                 |> filter {

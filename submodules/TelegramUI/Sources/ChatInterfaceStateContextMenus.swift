@@ -31,6 +31,7 @@ import Pasteboard
 import BrowserUI
 import ChatRichTextEditorComposer
 import SettingsUI
+import MellowsgramPlugins
 import PeerInfoUI
 import TextNodeWithEntities
 import ChatControllerInteraction
@@ -1226,6 +1227,19 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
         let isPremium = accountPeer?.isPremium ?? false
 
         var actions: [ContextMenuItem] = []
+
+        if messages.count == 1 && !isMellowsgramDeletedMessage {
+            let pluginItems = MellowsgramPluginManager.shared.menuItems()
+            for item in pluginItems {
+                actions.append(.action(ContextMenuActionItem(text: item.title, icon: { theme in
+                    return generateTintedImage(image: UIImage(systemName: "puzzlepiece.extension"), color: theme.actionSheet.primaryTextColor)
+                }, action: { _, f in
+                    MellowsgramPluginManager.shared.performMenuItem(item, accountId: context.account.id.int64, peerId: message.id.peerId, messageId: message.id)
+                    f(.default)
+                })))
+            }
+            if !pluginItems.isEmpty { actions.append(.separator) }
+        }
 
         let canBypassCopyProtection = mellowsgramCanBypassCopyProtection(message: message)
         if messages.count == 1,
