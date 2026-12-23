@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build:
     name: build-device
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 240
 
     steps:
@@ -52,6 +52,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test "$(uname -m)" = "arm64"
           if [ -d /Applications/Xcode.app/Contents/Developer ]; then
             sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           fi
@@ -102,6 +103,8 @@ jobs:
           python3 -m unittest discover -s ci/tests -p test_publish_release.py
           swiftc_path="$(xcrun --find swiftc)"
           for source in \
+            submodules/Display/Source/ReservedArea.swift \
+            submodules/Display/Source/WindowContent.swift \
             submodules/AccountContext/Sources/FetchMediaUtils.swift \
             submodules/Postbox/Sources/MellowsgramMessageArchiveVisibility.swift \
             submodules/Postbox/Sources/MellowsgramPluginMessageEvent.swift \

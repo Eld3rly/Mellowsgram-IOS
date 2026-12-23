@@ -427,16 +427,12 @@ public final class WindowHostView {
     /// Multi-display devices only: the fold while the system reports it active, in `eventView`
     /// coordinates. Nil before iOS 27.1.
     fileprivate var activeDivision: CGRect? {
-        #if targetEnvironment(macCatalyst)
-        // Catalyst: UIView.reservedRegions(kind:) (iOS 27.1) is absent from the Catalyst SDK and a Mac has no fold.
-        return nil
-        #else
+        #if compiler(>=6.4) && !targetEnvironment(macCatalyst)
         if #available(iOS 27.1, *) {
             return self.eventView.reservedRegions(kind: .division).first(where: \.isActive)?.frame
         }
-
-        return nil
         #endif
+        return nil
     }
     
     /// Multi-display devices only: the occlusion regions the system reports as active (the status corner block and
