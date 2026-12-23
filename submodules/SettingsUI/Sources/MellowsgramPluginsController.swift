@@ -67,6 +67,56 @@ private final class MellowsgramPluginControllerArguments {
     }
 }
 
+private final class MellowsgramPluginSettingArguments {
+    let update: (String, Bool) -> Void
+
+    init(update: @escaping (String, Bool) -> Void) {
+        self.update = update
+    }
+}
+
+private enum MellowsgramPluginSettingEntry: ItemListNodeEntry {
+    case toggle(index: Int32, key: String, title: String, value: Bool)
+
+    var section: ItemListSectionId { return 0 }
+    var stableId: Int32 {
+        switch self {
+        case let .toggle(index, _, _, _): return index
+        }
+    }
+
+    static func < (lhs: MellowsgramPluginSettingEntry, rhs: MellowsgramPluginSettingEntry) -> Bool {
+        return lhs.stableId < rhs.stableId
+    }
+
+    func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
+        let arguments = arguments as! MellowsgramPluginSettingArguments
+        switch self {
+        case let .toggle(_, key, title, value):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { arguments.update(key, $0) })
+        }
+    }
+}
+
+private func mellowsgramPluginSettingsController(context: AccountContext, pluginId: String) -> ViewController {
+    let arguments = MellowsgramPluginSettingArguments(update: { key, value in
+        MellowsgramPluginManager.shared.setSetting(pluginId: pluginId, key: key, value: value)
+    })
+    let signal = combineLatest(context.sharedContext.presentationData, MellowsgramPluginManager.shared.snapshots)
+    |> deliverOnMainQueue
+    |> map { presentationData, plugins -> (ItemListControllerState, (ItemListNodeState, Any)) in
+        let plugin = plugins.first(where: { $0.manifest.id == pluginId })
+        let entries: [MellowsgramPluginSettingEntry] = (plugin?.manifest.settings ?? []).enumerated().compactMap { index, setting in
+            guard let value = MellowsgramPluginManager.shared.settingValue(pluginId: pluginId, key: setting.id) else { return nil }
+            return .toggle(index: Int32(index), key: setting.id, title: setting.title, value: value)
+        }
+        let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(plugin?.manifest.name ?? "Plugin"), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
+        let list = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)
+        return (state, (list, arguments))
+    }
+    return ItemListController(context: context, state: signal)
+}
+
 private enum MellowsgramPluginEntry: ItemListNodeEntry {
     case importFile
     case warning
@@ -130,6 +180,11 @@ public func mellowsgramPluginsController(context: AccountContext) -> ViewControl
               let plugin = MellowsgramPluginManager.shared.installed().first(where: { $0.manifest.id == id }) else { return }
         let languageCode = context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
         let alert = UIAlertController(title: plugin.manifest.name, message: plugin.manifest.description, preferredStyle: .alert)
+        if !(plugin.manifest.settings ?? []).isEmpty {
+            alert.addAction(UIAlertAction(title: pluginText("Configure", "Настроить", languageCode: languageCode), style: .default, handler: { _ in
+                (controller.navigationController as? NavigationController)?.pushViewController(mellowsgramPluginSettingsController(context: context, pluginId: id))
+            }))
+        }
         alert.addAction(UIAlertAction(title: plugin.enabled ? pluginText("Disable", "Выключить", languageCode: languageCode) : pluginText("Enable", "Включить", languageCode: languageCode), style: .default, handler: { _ in
             MellowsgramPluginManager.shared.setEnabled(!plugin.enabled, id: id)
         }))

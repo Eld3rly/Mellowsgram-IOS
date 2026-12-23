@@ -5,7 +5,8 @@
   "version": "1.0.0",
   "apiVersion": 1,
   "description": "Adds a message menu action and remembers the last chat",
-  "permissions": ["messages.read", "ui.menu", "storage"]
+  "permissions": ["messages.read", "ui.menu", "ui.settings", "storage"],
+  "settings": [{"id": "rememberChat", "title": "Remember the last chat", "defaultValue": true}]
 }
 */
 
@@ -14,5 +15,7 @@ Mellowsgram.on("menu.hello", event => {
   Mellowsgram.log(`Hello from chat ${event.peerId}`);
 });
 Mellowsgram.on("message.added", event => {
-  Mellowsgram.storage.set("lastChat", event.peerId);
+  if (Mellowsgram.settings.get("rememberChat")) {
+    Mellowsgram.storage.set("lastChat", event.peerId);
+  }
 });

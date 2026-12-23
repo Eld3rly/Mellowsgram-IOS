@@ -182,6 +182,28 @@ public final class MellowsgramPluginManager {
         ])
     }
 
+    public func settingValue(pluginId: String, key: String) -> Bool? {
+        self.lock.lock()
+        let definition = self.packages[pluginId]?.manifest.settings?.first(where: { $0.id == key })
+        self.lock.unlock()
+        guard let definition else { return nil }
+        switch self.storageGet(pluginId: pluginId, key: "setting.\(key)") {
+        case "true": return true
+        case "false": return false
+        default: return definition.defaultValue
+        }
+    }
+
+    public func setSetting(pluginId: String, key: String, value: Bool) {
+        guard self.settingValue(pluginId: pluginId, key: key) != nil else { return }
+        self.storageSet(pluginId: pluginId, key: "setting.\(key)", value: value ? "true" : "false")
+        self.lock.lock()
+        let runtime = self.runtimes[pluginId]
+        self.lock.unlock()
+        runtime?.emit("settings.changed", payload: ["key": key, "value": value])
+        self.publishSnapshots()
+    }
+
     public func intercept(direction: MellowsgramPluginNetworkDirection, method: String, data: Data, completion: @escaping (Data) -> Void) {
         guard data.count <= 64 * 1024 else { completion(data); return }
         self.lock.lock()

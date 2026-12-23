@@ -10,7 +10,8 @@ Plugins use JavaScriptCore in the main app. A plugin is a UTF-8 JavaScript file 
   "version": "1.0.0",
   "apiVersion": 1,
   "description": "Adds a message menu action",
-  "permissions": ["messages.read", "ui.menu", "storage"]
+  "permissions": ["messages.read", "ui.menu", "ui.settings", "storage"],
+  "settings": [{"id": "rememberChat", "title": "Remember the last chat", "defaultValue": true}]
 }
 */
 
@@ -20,7 +21,9 @@ Mellowsgram.on("menu.hello", event => {
 });
 
 Mellowsgram.on("message.added", event => {
-  Mellowsgram.storage.set("lastChat", event.peerId);
+  if (Mellowsgram.settings.get("rememberChat")) {
+    Mellowsgram.storage.set("lastChat", event.peerId);
+  }
 });
 ```
 
@@ -34,6 +37,7 @@ Mellowsgram.on("message.added", event => {
 | `message.edited` | `messages.read` | Same, with `previousText` |
 | `message.deleted` | `messages.read` | Snapshot immediately before deletion |
 | `menu.<id>` | `ui.menu` | Account, chat and message IDs |
+| `settings.changed` | `ui.settings` | Setting `key` and new boolean `value` |
 | `mtproto.request` | `mtproto.intercept` | Method name and TL payload as base64 |
 | `mtproto.response` | `mtproto.intercept` | Method name and TL response body as base64 |
 
@@ -44,6 +48,8 @@ IDs are strings except `messageId` and `namespace`, which are 32-bit integers. M
 `Mellowsgram.sendText(accountId, peerId, text)` sends a text message. Requires `messages.send`. It accepts a message up to 4096 characters and uses an account currently open in the app.
 
 `Mellowsgram.storage.get(key)` and `.set(key, JSONValue)` provide local persistent JSON storage. Requires `storage`. Each value is limited to 64 KB, and total storage is limited to 256 KB per plugin.
+
+Declare up to 20 toggle settings in `manifest.settings` with an `id`, `title`, and boolean `defaultValue`. Include `ui.settings` in permissions. `Mellowsgram.settings.get(id)` returns the current value; the plugin detail screen has a **Configure** button, and changes emit `settings.changed`.
 
 `Mellowsgram.log(text)` writes a short line to app logs.
 

@@ -8,6 +8,7 @@ import Postbox
     func sendText(_ accountId: String, _ peerId: String, _ text: String)
     func storageGet(_ key: String) -> String?
     func storageSet(_ key: String, _ value: String)
+    func settingGet(_ key: String) -> JSValue?
     func log(_ text: String)
 }
 
@@ -23,6 +24,7 @@ private final class MellowsgramPluginHost: NSObject, MellowsgramPluginHostExport
     func sendText(_ accountId: String, _ peerId: String, _ text: String) { self.runtime?.sendText(accountId: accountId, peerId: peerId, text: text) }
     func storageGet(_ key: String) -> String? { self.runtime?.storageGet(key: key) }
     func storageSet(_ key: String, _ value: String) { self.runtime?.storageSet(key: key, value: value) }
+    func settingGet(_ key: String) -> JSValue? { self.runtime?.settingGet(key: key) }
     func log(_ text: String) { self.runtime?.log(text) }
 }
 
@@ -38,6 +40,7 @@ final class MellowsgramPluginRuntime {
           get: key => { const raw = __mellowsgramHost.storageGet(String(key)); return raw == null ? null : JSON.parse(raw); },
           set: (key, value) => __mellowsgramHost.storageSet(String(key), JSON.stringify(value))
         }),
+        settings: Object.freeze({get: key => __mellowsgramHost.settingGet(String(key))}),
         log: text => __mellowsgramHost.log(String(text))
       };
       Object.defineProperty(globalThis, 'Mellowsgram', {value: Object.freeze(api), writable: false, configurable: false});
@@ -109,6 +112,8 @@ final class MellowsgramPluginRuntime {
             allowed = self.hasPermission(.menu)
         } else if event == "mtproto.request" || event == "mtproto.response" {
             allowed = self.hasPermission(.mtprotoIntercept)
+        } else if event == "settings.changed" {
+            allowed = self.hasPermission(.settings)
         } else {
             allowed = false
         }
@@ -135,6 +140,12 @@ final class MellowsgramPluginRuntime {
     fileprivate func storageSet(key: String, value: String) {
         guard self.hasPermission(.storage) else { return }
         self.manager?.storageSet(pluginId: self.package.manifest.id, key: key, value: value)
+    }
+
+    fileprivate func settingGet(key: String) -> JSValue? {
+        guard self.hasPermission(.settings), let context = self.context,
+              let value = self.manager?.settingValue(pluginId: self.package.manifest.id, key: key) else { return nil }
+        return JSValue(bool: value, in: context)
     }
 
     fileprivate func log(_ text: String) {

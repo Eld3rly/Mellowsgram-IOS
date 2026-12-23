@@ -4,6 +4,7 @@ public enum MellowsgramPluginPermission: String, Codable, CaseIterable, Equatabl
     case messagesRead = "messages.read"
     case messagesSend = "messages.send"
     case menu = "ui.menu"
+    case settings = "ui.settings"
     case storage = "storage"
     case mtprotoIntercept = "mtproto.intercept"
 
@@ -12,10 +13,17 @@ public enum MellowsgramPluginPermission: String, Codable, CaseIterable, Equatabl
         case .messagesRead: return "Read message text and chat IDs"
         case .messagesSend: return "Send messages from your accounts"
         case .menu: return "Add actions to message menus"
+        case .settings: return "Add switches to plugin settings"
         case .storage: return "Save local plugin data"
         case .mtprotoIntercept: return "Read and change MTProto requests and responses"
         }
     }
+}
+
+public struct MellowsgramPluginToggle: Codable, Equatable {
+    public let id: String
+    public let title: String
+    public let defaultValue: Bool
 }
 
 public struct MellowsgramPluginManifest: Codable, Equatable {
@@ -25,6 +33,7 @@ public struct MellowsgramPluginManifest: Codable, Equatable {
     public let apiVersion: Int
     public let description: String?
     public let permissions: [MellowsgramPluginPermission]
+    public let settings: [MellowsgramPluginToggle]?
 }
 
 public enum MellowsgramPluginPackageError: LocalizedError {
@@ -79,6 +88,15 @@ public struct MellowsgramPluginPackage {
         guard validId, !manifest.id.contains(".."), !manifest.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               manifest.name.count <= 80, !manifest.version.isEmpty, manifest.version.count <= 40,
               Set(manifest.permissions.map(\.rawValue)).count == manifest.permissions.count else {
+            throw MellowsgramPluginPackageError.invalidManifest
+        }
+        let settings = manifest.settings ?? []
+        guard settings.count <= 20,
+              Set(settings.map(\.id)).count == settings.count,
+              settings.allSatisfy({ setting in
+                  setting.id.range(of: #"\A[a-zA-Z0-9_-]{1,60}\z"#, options: .regularExpression) != nil
+                      && !setting.title.isEmpty && setting.title.count <= 80
+              }), settings.isEmpty || manifest.permissions.contains(.settings) else {
             throw MellowsgramPluginPackageError.invalidManifest
         }
         self.manifest = manifest
