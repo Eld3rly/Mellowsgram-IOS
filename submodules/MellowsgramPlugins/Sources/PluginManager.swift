@@ -5,6 +5,9 @@ public struct MellowsgramPluginSnapshot: Equatable {
     public let manifest: MellowsgramPluginManifest
     public let enabled: Bool
     public let error: String?
+    public let runtimeActive: Bool
+    public let fullAccessEnabled: Bool
+    public let suspected: Bool
 }
 
 public struct MellowsgramPluginMenuItem {
@@ -79,14 +82,27 @@ public final class MellowsgramPluginManager {
     private let directory: URL
     private var packages: [String: MellowsgramPluginPackage] = [:]
     private var enabledIds = Set<String>()
+    private var fullAccessIds = Set<String>()
     private var runtimes: [String: MellowsgramPluginRuntime] = [:]
     private var accounts: [Int64: AccountConnection] = [:]
     private var menuItemsByPlugin: [String: [MellowsgramPluginMenuItem]] = [:]
     private var runtimeErrors: [String: String] = [:]
     private let snapshotsPromise = ValuePromise<[MellowsgramPluginSnapshot]>([], ignoreRepeated: false)
+    private let safetyPromise: ValuePromise<MellowsgramPluginSafetyState>
+    let safetyCoordinator: MellowsgramPluginSafetyCoordinator
+    let nativeBroker = MellowsgramPluginNativeBroker()
+    let hookRegistry = MellowsgramPluginHookRegistry.shared
+
+    public typealias UIHandler = (MellowsgramPluginUIRequest, @escaping (Any) -> Void) -> Void
+    private var uiHandler: UIHandler?
+    private var pendingUI: [String: [String: (Any) -> Void]] = [:]
 
     public var snapshots: Signal<[MellowsgramPluginSnapshot], NoError> {
         return self.snapshotsPromise.get()
+    }
+
+    public var safety: Signal<MellowsgramPluginSafetyState, NoError> {
+        return self.safetyPromise.get()
     }
 
     private init() {
@@ -97,6 +113,10 @@ public final class MellowsgramPluginManager {
            let ids = try? JSONDecoder().decode([String].self, from: data) {
             self.enabledIds = Set(ids)
         }
+        if let data = try? Data(contentsOf: self.directory.appendingPathComponent("full-access.json")),
+           let ids = try? JSONDecoder().decode([String].self, from: data) {
+            self.fullAccessIds = Set(ids)
+        }
         if let urls = try? FileManager.default.contentsOfDirectory(at: self.directory, includingPropertiesForKeys: nil) {
             for url in urls where url.pathExtension.lowercased() == "plugin" {
                 if let package = try? MellowsgramPluginPackage(url: url), url.deletingPathExtension().lastPathComponent == package.manifest.id {
@@ -104,7 +124,9 @@ public final class MellowsgramPluginManager {
                 }
             }
         }
-        for id in self.enabledIds {
+        self.safetyCoordinator = MellowsgramPluginSafetyCoordinator(directory: self.directory, hasEnabledPlugins: !self.enabledIds.isEmpty)
+        self.safetyPromise = ValuePromise(self.safetyCoordinator.current, ignoreRepeated: false)
+        for id in self.enabledIds where !self.safetyCoordinator.current.safeModeEnabled {
             if let package = self.packages[id] {
                 self.runtimes[id] = MellowsgramPluginRuntime(package: package, manager: self)
             }
@@ -115,8 +137,11 @@ public final class MellowsgramPluginManager {
     public func installed() -> [MellowsgramPluginSnapshot] {
         self.lock.lock()
         let result = self.packages.values.map { package in
-            MellowsgramPluginSnapshot(manifest: package.manifest, enabled: self.enabledIds.contains(package.manifest.id), error: self.runtimeErrors[package.manifest.id])
-        }.sorted { $0.manifest.name.localizedCaseInsensitiveCompare($1.manifest.name) == .orderedAscending }
+            let id = package.manifest.id
+            return MellowsgramPluginSnapshot(manifest: package.manifest, enabled: self.enabledIds.contains(id), error: self.runtimeErrors[id], runtimeActive: self.runtimes[id] != nil, fullAccessEnabled: self.fullAccessIds.contains(id), suspected: self.safetyCoordinator.current.suspectedPluginId == id)
+        }.sorted { (lhs: MellowsgramPluginSnapshot, rhs: MellowsgramPluginSnapshot) in
+            lhs.manifest.name.localizedCaseInsensitiveCompare(rhs.manifest.name) == .orderedAscending
+        }
         self.lock.unlock()
         return result
     }
@@ -128,12 +153,16 @@ public final class MellowsgramPluginManager {
         self.lock.lock()
         let previous = self.runtimes.removeValue(forKey: id)
         self.enabledIds.remove(id)
+        self.fullAccessIds.remove(id)
         self.packages[id] = package
         self.menuItemsByPlugin.removeValue(forKey: id)
         self.runtimeErrors.removeValue(forKey: id)
         self.persistEnabledLocked()
+        self.persistFullAccessLocked()
         self.lock.unlock()
         previous?.stop()
+        self.cancelUI(pluginId: id)
+        self.nativeBroker.releaseAll(pluginId: id)
         self.publishSnapshots()
     }
 
@@ -148,14 +177,157 @@ public final class MellowsgramPluginManager {
         self.runtimeErrors.removeValue(forKey: id)
         if enabled {
             self.enabledIds.insert(id)
-            self.runtimes[id] = MellowsgramPluginRuntime(package: package, manager: self)
+            if !self.safetyCoordinator.current.safeModeEnabled {
+                self.runtimes[id] = MellowsgramPluginRuntime(package: package, manager: self)
+            }
         } else {
             self.enabledIds.remove(id)
         }
         self.persistEnabledLocked()
         self.lock.unlock()
         previous?.stop()
+        if !enabled {
+            self.cancelUI(pluginId: id)
+            self.nativeBroker.releaseAll(pluginId: id)
+        }
         self.publishSnapshots()
+    }
+
+    public func setFullAccess(_ enabled: Bool, id: String) {
+        self.lock.lock()
+        guard let package = self.packages[id], package.manifest.permissions.contains(.nativeFullAccess) else {
+            self.lock.unlock()
+            return
+        }
+        if enabled {
+            self.fullAccessIds.insert(id)
+        } else {
+            self.fullAccessIds.remove(id)
+        }
+        self.persistFullAccessLocked()
+        self.lock.unlock()
+        if !enabled {
+            self.removeHooks(pluginId: id)
+            self.nativeBroker.releaseAll(pluginId: id)
+        }
+        self.publishSnapshots()
+    }
+
+    public func setSafeMode(_ enabled: Bool) {
+        let current = self.safetyCoordinator.current.safeModeEnabled
+        guard current != enabled else { return }
+        self.safetyCoordinator.setSafeMode(enabled)
+        self.lock.lock()
+        let oldRuntimes = Array(self.runtimes.values)
+        self.runtimes.removeAll()
+        self.menuItemsByPlugin.removeAll()
+        self.lock.unlock()
+        for runtime in oldRuntimes { runtime.stop() }
+        for runtime in oldRuntimes { self.nativeBroker.releaseAll(pluginId: runtime.package.manifest.id) }
+        for runtime in oldRuntimes { self.cancelUI(pluginId: runtime.package.manifest.id) }
+        if !enabled {
+            self.lock.lock()
+            for id in self.enabledIds {
+                if let package = self.packages[id] {
+                    self.runtimes[id] = MellowsgramPluginRuntime(package: package, manager: self)
+                }
+            }
+            self.lock.unlock()
+        }
+        self.safetyPromise.set(self.safetyCoordinator.current)
+        self.publishSnapshots()
+    }
+
+    public func safeModeState() -> MellowsgramPluginSafetyState {
+        return self.safetyCoordinator.current
+    }
+
+    public func consumePendingIncident() -> MellowsgramPluginSafetyState? {
+        let incident = self.safetyCoordinator.consumePendingIncident()
+        if incident != nil { self.safetyPromise.set(self.safetyCoordinator.current) }
+        return incident
+    }
+
+    public func permissionAllowed(pluginId: String, permission: MellowsgramPluginPermission) -> Bool {
+        self.lock.lock()
+        guard let manifest = self.packages[pluginId]?.manifest else {
+            self.lock.unlock()
+            return false
+        }
+        let fullAccess = manifest.permissions.contains(.nativeFullAccess) && self.fullAccessIds.contains(pluginId)
+        let declared = manifest.permissions.contains(permission)
+        self.lock.unlock()
+        if permission == .nativeFullAccess { return fullAccess }
+        if declared { return true }
+        return fullAccess && (permission == .hooksMethods || permission == .nativeReflection)
+    }
+
+    func beginExecution(pluginId: String, hookClass: String? = nil, hookSelector: String? = nil, phase: String) -> String? {
+        self.lock.lock()
+        let package = self.packages[pluginId]
+        self.lock.unlock()
+        guard let package else { return nil }
+        return self.safetyCoordinator.begin(pluginId: pluginId, pluginVersion: package.manifest.version, hookClass: hookClass, hookSelector: hookSelector, phase: phase)
+    }
+
+    func endExecution(_ executionId: String?) {
+        if let executionId { self.safetyCoordinator.end(executionId: executionId) }
+    }
+
+    @discardableResult
+    func registerHook(pluginId: String, className: String, selector: String, phase: MellowsgramPluginHookPhase, handler: @escaping MellowsgramPluginHookRegistry.Handler) -> String? {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .hooksMethods), !self.safetyCoordinator.current.safeModeEnabled else { return nil }
+        return self.hookRegistry.register(pluginId: pluginId, className: className, selector: selector, phase: phase, handler: handler)
+    }
+
+    func removeHook(token: String) {
+        self.hookRegistry.remove(token)
+    }
+
+    func removeHooks(pluginId: String) {
+        self.hookRegistry.removeAll(pluginId: pluginId)
+    }
+
+    /// Stable Swift hook points call this wrapper instead of exposing arbitrary
+    /// runtime memory to JavaScript. Objective-C adapters may use the same
+    /// entry point after they have validated their selector and arguments.
+    public func invokeHook(className: String, selector: String, arguments: [MellowsgramPluginNativeValue], original: () -> MellowsgramPluginNativeValue?) -> MellowsgramPluginNativeValue? {
+        guard !self.safetyCoordinator.current.safeModeEnabled else { return original() }
+        return self.hookRegistry.invoke(className: className, selector: selector, arguments: arguments, original: original)
+    }
+
+    func presentUI(_ request: MellowsgramPluginUIRequest, completion: @escaping (Any) -> Void) {
+        self.lock.lock()
+        let handler = self.uiHandler
+        let finish: (Any) -> Void = { [weak self] value in
+            guard let self else { return }
+            self.lock.lock()
+            self.pendingUI[request.pluginId]?.removeValue(forKey: request.id)
+            self.lock.unlock()
+            completion(value)
+        }
+        self.pendingUI[request.pluginId, default: [:]][request.id] = finish
+        self.lock.unlock()
+        guard let handler else {
+            finish(["cancelled": true, "error": "No UI presenter is available"])
+            return
+        }
+        DispatchQueue.main.async {
+            handler(request, finish)
+        }
+    }
+
+    private func cancelUI(pluginId: String) {
+        self.lock.lock()
+        let completions: [(Any) -> Void] = self.pendingUI.removeValue(forKey: pluginId).map { Array($0.values) } ?? []
+        self.lock.unlock()
+        for completion in completions { completion(["cancelled": true]) }
+    }
+
+    public func setUIHandler(_ handler: UIHandler?) {
+        self.lock.lock()
+        self.uiHandler = handler
+        self.lock.unlock()
     }
 
     public func remove(id: String) {
@@ -163,11 +335,15 @@ public final class MellowsgramPluginManager {
         let previous = self.runtimes.removeValue(forKey: id)
         self.packages.removeValue(forKey: id)
         self.enabledIds.remove(id)
+        self.fullAccessIds.remove(id)
         self.menuItemsByPlugin.removeValue(forKey: id)
         self.runtimeErrors.removeValue(forKey: id)
         self.persistEnabledLocked()
+        self.persistFullAccessLocked()
         self.lock.unlock()
         previous?.stop()
+        self.cancelUI(pluginId: id)
+        self.nativeBroker.releaseAll(pluginId: id)
         try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(id).appendingPathExtension("plugin"))
         self.storageLock.lock()
         try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(id).appendingPathExtension("json"))
@@ -273,8 +449,9 @@ public final class MellowsgramPluginManager {
 
     public func intercept(direction: MellowsgramPluginNetworkDirection, method: String, data: Data, completion: @escaping (Data) -> Void) {
         guard data.count <= 64 * 1024 else { completion(data); return }
+        guard !self.safetyCoordinator.current.safeModeEnabled else { completion(data); return }
         self.lock.lock()
-        let active = self.runtimes.values.filter { $0.hasPermission(.mtprotoIntercept) }
+        let active = self.runtimes.values.filter { $0.hasPermission(.mtprotoIntercept) }.sorted { $0.package.manifest.id < $1.package.manifest.id }
         self.lock.unlock()
         func next(_ index: Int, _ current: Data) {
             guard index < active.count else { completion(current); return }
@@ -304,7 +481,7 @@ public final class MellowsgramPluginManager {
 
     func registerMenuItem(pluginId: String, id: String, title: String, iconName: String) {
         self.lock.lock()
-        guard self.enabledIds.contains(pluginId) else { self.lock.unlock(); return }
+        guard self.enabledIds.contains(pluginId), !self.safetyCoordinator.current.safeModeEnabled else { self.lock.unlock(); return }
         var items = self.menuItemsByPlugin[pluginId] ?? []
         if !items.contains(where: { $0.id == id }), items.count < 20 {
             items.append(MellowsgramPluginMenuItem(pluginId: pluginId, id: id, title: title, iconName: iconName))
@@ -316,7 +493,14 @@ public final class MellowsgramPluginManager {
     func reportRuntimeError(pluginId: String, message: String) {
         self.lock.lock()
         self.runtimeErrors[pluginId] = String(message.prefix(500))
+        let runtime = self.runtimes.removeValue(forKey: pluginId)
+        self.enabledIds.remove(pluginId)
+        self.menuItemsByPlugin.removeValue(forKey: pluginId)
+        self.persistEnabledLocked()
         self.lock.unlock()
+        runtime?.stop()
+        self.cancelUI(pluginId: pluginId)
+        self.nativeBroker.releaseAll(pluginId: pluginId)
         self.publishSnapshots()
     }
 
@@ -378,6 +562,12 @@ public final class MellowsgramPluginManager {
     private func persistEnabledLocked() {
         if let data = try? JSONEncoder().encode(self.enabledIds.sorted()) {
             try? data.write(to: self.directory.appendingPathComponent("enabled.json"), options: .atomic)
+        }
+    }
+
+    private func persistFullAccessLocked() {
+        if let data = try? JSONEncoder().encode(self.fullAccessIds.sorted()) {
+            try? data.write(to: self.directory.appendingPathComponent("full-access.json"), options: .atomic)
         }
     }
 

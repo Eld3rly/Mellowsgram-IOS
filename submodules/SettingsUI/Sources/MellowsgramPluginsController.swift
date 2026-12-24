@@ -21,6 +21,11 @@ private func pluginPermissionText(_ permission: MellowsgramPluginPermission, lan
     case .storage: return pluginText("Local storage", "Локальное хранилище", languageCode: languageCode)
     case .mtprotoIntercept: return pluginText("Read and change MTProto traffic", "Чтение и изменение MTProto-трафика", languageCode: languageCode)
     case .network: return pluginText("HTTPS requests", "HTTPS-запросы", languageCode: languageCode)
+    case .hooksMethods: return pluginText("Method hooks", "Хуки методов", languageCode: languageCode)
+    case .nativeReflection: return pluginText("Native reflection", "Native reflection", languageCode: languageCode)
+    case .nativeFullAccess: return pluginText("Full native access", "Полный native-доступ", languageCode: languageCode)
+    case .uiDialogs: return pluginText("Dialogs and prompts", "Диалоги и запросы", languageCode: languageCode)
+    case .uiCustom: return pluginText("Custom plugin forms", "Формы плагина", languageCode: languageCode)
     }
 }
 
@@ -33,8 +38,8 @@ private func pluginPermissionsSummary(_ manifest: MellowsgramPluginManifest, lan
 private func pluginDangerWarning(_ manifest: MellowsgramPluginManifest, languageCode: String) -> String {
     guard manifest.permissions.contains(where: { $0.isDangerous }) else { return "" }
     return pluginText(
-        "⚠️ This plugin requests dangerous permissions. Before installing it, make sure you trust its publisher. It may read account data or send it to approved domains.\n\n",
-        "⚠️ Плагин запрашивает опасные разрешения. Перед установкой убедитесь, что доверяете его автору. Он может читать данные аккаунта или отправлять их на разрешённые домены.\n\n",
+        "⚠️ This plugin requests dangerous permissions. Before installing it, make sure you trust its publisher. It may read account data, hook app methods, or send data to approved domains.\n\n",
+        "⚠️ Плагин запрашивает опасные разрешения. Перед установкой убедитесь, что доверяете его автору. Он может читать данные аккаунта, перехватывать методы приложения или отправлять данные на разрешённые домены.\n\n",
         languageCode: languageCode
     )
 }
@@ -49,8 +54,10 @@ public func mellowsgramOfferPluginInstall(data: Data, presenting: UIViewControll
         presenting.present(alert, animated: true)
         return
     }
+    let fullAccessWarning = package.manifest.permissions.contains(.nativeFullAccess) ? pluginText("⚠️ Full native access is disabled until you explicitly enable it after installation. It can read and change internal Mellowsgram state, intercept methods, and replace results.\n\n", "⚠️ Полный native-доступ будет выключен до отдельного подтверждения после установки. Он может читать и менять внутреннее состояние Mellowsgram, перехватывать методы и подменять результаты.\n\n", languageCode: languageCode) : ""
     let warning = pluginText("Install only plugins from authors you trust.\n\n", "Устанавливайте плагины только от авторов, которым доверяете.\n\n", languageCode: languageCode)
         + pluginDangerWarning(package.manifest, languageCode: languageCode)
+        + fullAccessWarning
     let permissions = pluginPermissionsSummary(package.manifest, languageCode: languageCode)
     let alert = UIAlertController(title: "\(package.manifest.name) \(package.manifest.version)", message: warning + pluginText("Permissions:\n", "Разрешения:\n", languageCode: languageCode) + (permissions.isEmpty ? "—" : permissions), preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: pluginText("Cancel", "Отмена", languageCode: languageCode), style: .cancel))
@@ -87,13 +94,15 @@ private final class MellowsgramPluginControllerArguments {
     let openSettings: (String) -> Void
     let showInfo: (String) -> Void
     let toggle: (String, Bool) -> Void
+    let toggleSafeMode: (Bool) -> Void
     let pickerDelegate: MellowsgramPluginPickerDelegate
 
-    init(importFile: @escaping () -> Void, openSettings: @escaping (String) -> Void, showInfo: @escaping (String) -> Void, toggle: @escaping (String, Bool) -> Void, pickerDelegate: MellowsgramPluginPickerDelegate) {
+    init(importFile: @escaping () -> Void, openSettings: @escaping (String) -> Void, showInfo: @escaping (String) -> Void, toggle: @escaping (String, Bool) -> Void, toggleSafeMode: @escaping (Bool) -> Void, pickerDelegate: MellowsgramPluginPickerDelegate) {
         self.importFile = importFile
         self.openSettings = openSettings
         self.showInfo = showInfo
         self.toggle = toggle
+        self.toggleSafeMode = toggleSafeMode
         self.pickerDelegate = pickerDelegate
     }
 }
@@ -170,21 +179,23 @@ private func mellowsgramPluginSettingsController(context: AccountContext, plugin
 }
 
 private enum MellowsgramPluginEntry: ItemListNodeEntry {
+    case safeMode(enabled: Bool)
     case importFile
     case warning
     case plugin(index: Int32, id: String, name: String, detail: String, enabled: Bool, hasSettings: Bool)
 
     var section: ItemListSectionId {
         switch self {
-        case .importFile, .warning: return 0
+        case .safeMode, .importFile, .warning: return 0
         case .plugin: return 1
         }
     }
 
     var stableId: Int32 {
         switch self {
-        case .importFile: return 0
-        case .warning: return 1
+        case .safeMode: return 0
+        case .importFile: return 1
+        case .warning: return 2
         case let .plugin(index, _, _, _, _, _): return 100 + index
         }
     }
@@ -197,6 +208,8 @@ private enum MellowsgramPluginEntry: ItemListNodeEntry {
         let arguments = arguments as! MellowsgramPluginControllerArguments
         let languageCode = presentationData.strings.primaryComponent.languageCode
         switch self {
+        case let .safeMode(enabled):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: pluginText("Safe Mode", "Safe Mode", languageCode: languageCode), value: enabled, sectionId: self.section, style: .blocks, updated: arguments.toggleSafeMode)
         case .importFile:
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: pluginText("Import .plugin file", "Импортировать .plugin файл", languageCode: languageCode), label: "", sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: arguments.importFile)
         case .warning:
@@ -245,10 +258,36 @@ public func mellowsgramPluginsController(context: AccountContext) -> ViewControl
         details += "\n\n\(pluginDangerWarning(plugin.manifest, languageCode: languageCode))"
         details += "\(pluginText("Permissions", "Разрешения", languageCode: languageCode)):\n"
         details += (permissions.isEmpty ? "—" : permissions)
+        if plugin.manifest.permissions.contains(.nativeFullAccess) {
+            details += "\n\n\(pluginText("Full native access", "Полный native-доступ", languageCode: languageCode)): \(plugin.fullAccessEnabled ? pluginText("Enabled", "Включён", languageCode: languageCode) : pluginText("Disabled until separately approved", "Выключен до отдельного подтверждения", languageCode: languageCode))"
+        }
         if let error = plugin.error {
             details += "\n\n\(pluginText("Error", "Ошибка", languageCode: languageCode)): \(error)"
         }
+        if plugin.suspected {
+            let safety = MellowsgramPluginManager.shared.safeModeState()
+            details += "\n\n\(pluginText("Last incident", "Последний incident", languageCode: languageCode)): \(safety.incidentId ?? "—")"
+            if let date = safety.incidentDate {
+                details += "\n\(date.formatted(date: .abbreviated, time: .shortened))"
+            }
+            details += "\n\(pluginText("This plugin is only a likely culprit, not a confirmed diagnosis.", "Этот плагин только вероятный виновник, а не подтверждённая причина.", languageCode: languageCode))"
+        }
         let alert = UIAlertController(title: plugin.manifest.name, message: details, preferredStyle: .alert)
+        if plugin.manifest.permissions.contains(.nativeFullAccess) {
+            let title = plugin.fullAccessEnabled ? pluginText("Disable full access", "Выключить полный доступ", languageCode: languageCode) : pluginText("Enable full access", "Включить полный доступ", languageCode: languageCode)
+            alert.addAction(UIAlertAction(title: title, style: plugin.fullAccessEnabled ? .default : .destructive, handler: { _ in
+                if plugin.fullAccessEnabled {
+                    MellowsgramPluginManager.shared.setFullAccess(false, id: id)
+                } else {
+                    let confirmation = UIAlertController(title: pluginText("Dangerous permission", "Опасное разрешение", languageCode: languageCode), message: pluginText("This plugin will be able to inspect and change internal Mellowsgram state, register hooks, and replace method results. Enable it only if you trust the publisher.", "Плагин сможет читать и менять внутреннее состояние Mellowsgram, регистрировать хуки и подменять результаты методов. Включайте это только если доверяете автору.", languageCode: languageCode), preferredStyle: .alert)
+                    confirmation.addAction(UIAlertAction(title: pluginText("Cancel", "Отмена", languageCode: languageCode), style: .cancel))
+                    confirmation.addAction(UIAlertAction(title: pluginText("Enable", "Включить", languageCode: languageCode), style: .destructive, handler: { _ in
+                        MellowsgramPluginManager.shared.setFullAccess(true, id: id)
+                    }))
+                    controller.present(confirmation, animated: true)
+                }
+            }))
+        }
         alert.addAction(UIAlertAction(title: pluginText("Delete", "Удалить", languageCode: languageCode), style: .destructive, handler: { _ in
             MellowsgramPluginManager.shared.remove(id: id)
         }))
@@ -256,15 +295,23 @@ public func mellowsgramPluginsController(context: AccountContext) -> ViewControl
         controller.present(alert, animated: true)
     }, toggle: { id, enabled in
         MellowsgramPluginManager.shared.setEnabled(enabled, id: id)
+    }, toggleSafeMode: { enabled in
+        MellowsgramPluginManager.shared.setSafeMode(enabled)
     }, pickerDelegate: pickerDelegate)
 
-    let signal = combineLatest(context.sharedContext.presentationData, MellowsgramPluginManager.shared.snapshots)
+    let signal = combineLatest(context.sharedContext.presentationData, MellowsgramPluginManager.shared.snapshots, MellowsgramPluginManager.shared.safety)
     |> deliverOnMainQueue
-    |> map { presentationData, plugins -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, plugins, safety -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let languageCode = presentationData.strings.primaryComponent.languageCode
-        let entries: [MellowsgramPluginEntry] = [.importFile, .warning] + plugins.enumerated().map { index, plugin in
-            let status = plugin.enabled ? pluginText("Enabled", "Включён", languageCode: languageCode) : pluginText("Disabled", "Выключен", languageCode: languageCode)
-            return .plugin(index: Int32(index), id: plugin.manifest.id, name: plugin.manifest.name, detail: plugin.error ?? "\(plugin.manifest.version) · \(status)", enabled: plugin.enabled, hasSettings: !(plugin.manifest.settings ?? []).isEmpty)
+        let entries: [MellowsgramPluginEntry] = [.safeMode(enabled: safety.safeModeEnabled), .importFile, .warning] + plugins.enumerated().map { index, plugin in
+            let status: String
+            if safety.safeModeEnabled {
+                status = pluginText("Blocked by Safe Mode", "Заблокирован Safe Mode", languageCode: languageCode)
+            } else {
+                status = plugin.enabled ? pluginText("Enabled", "Включён", languageCode: languageCode) : pluginText("Disabled", "Выключен", languageCode: languageCode)
+            }
+            let suspect = plugin.suspected ? pluginText(" · probably caused the crash", " · вероятно вызвал сбой", languageCode: languageCode) : ""
+            return .plugin(index: Int32(index), id: plugin.manifest.id, name: plugin.manifest.name, detail: plugin.error ?? "\(plugin.manifest.version) · \(status)\(suspect)", enabled: plugin.enabled, hasSettings: !(plugin.manifest.settings ?? []).isEmpty)
         }
         let state = ItemListControllerState(presentationData: ItemListPresentationData(presentationData), title: .text(pluginText("Plugins", "Плагины", languageCode: languageCode)), leftNavigationButton: nil, rightNavigationButton: nil, backNavigationButton: ItemListBackButton(title: presentationData.strings.Common_Back))
         let list = ItemListNodeState(presentationData: ItemListPresentationData(presentationData), entries: entries, style: .blocks, animateChanges: true)

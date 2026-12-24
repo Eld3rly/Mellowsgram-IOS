@@ -8,6 +8,7 @@ swift_library(
     linkopts = ["-framework", "JavaScriptCore"],
     deps = [
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
+        "//submodules/CrashReporting:CrashReporting",
     ],
     visibility = ["//submodules/SettingsUI:__pkg__", "//submodules/TelegramUI:__pkg__"],
 )

@@ -8,10 +8,15 @@ public enum MellowsgramPluginPermission: String, Codable, CaseIterable, Equatabl
     case storage = "storage"
     case mtprotoIntercept = "mtproto.intercept"
     case network = "network"
+    case hooksMethods = "hooks.methods"
+    case nativeReflection = "native.reflection"
+    case nativeFullAccess = "native.fullAccess"
+    case uiDialogs = "ui.dialogs"
+    case uiCustom = "ui.custom"
 
     public var isDangerous: Bool {
         switch self {
-        case .messagesRead, .messagesSend, .mtprotoIntercept, .network: return true
+        case .messagesRead, .messagesSend, .mtprotoIntercept, .network, .hooksMethods, .nativeReflection, .nativeFullAccess, .uiDialogs, .uiCustom: return true
         case .menu, .settings, .storage: return false
         }
     }
@@ -25,7 +30,16 @@ public enum MellowsgramPluginPermission: String, Codable, CaseIterable, Equatabl
         case .storage: return "Save local plugin data"
         case .mtprotoIntercept: return "Read and change MTProto requests and responses"
         case .network: return "Send and receive HTTPS data from declared domains"
+        case .hooksMethods: return "Register before, after, and replace hooks for approved methods"
+        case .nativeReflection: return "Inspect and call methods exposed by the native broker"
+        case .nativeFullAccess: return "Full Mellowsgram runtime access, including native handles and hook registry"
+        case .uiDialogs: return "Show alerts, confirmations, and text prompts"
+        case .uiCustom: return "Show declarative plugin forms and controls"
         }
+    }
+
+    public var requiresSeparateConfirmation: Bool {
+        return self == .nativeFullAccess
     }
 }
 
@@ -129,7 +143,7 @@ public struct MellowsgramPluginPackage {
         guard let manifest = try? JSONDecoder().decode(MellowsgramPluginManifest.self, from: Data(source[metadataRange].utf8)) else {
             throw MellowsgramPluginPackageError.invalidManifest
         }
-        guard manifest.apiVersion == 1 else { throw MellowsgramPluginPackageError.unsupportedVersion }
+        guard manifest.apiVersion >= 1 && manifest.apiVersion <= 2 else { throw MellowsgramPluginPackageError.unsupportedVersion }
         let validId = manifest.id.range(of: #"\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\z"#, options: .regularExpression) != nil
         guard validId, !manifest.id.contains(".."), !manifest.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               manifest.name.count <= 80, !manifest.version.isEmpty, manifest.version.count <= 40,

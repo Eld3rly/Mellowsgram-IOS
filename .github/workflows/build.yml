@@ -113,6 +113,8 @@ jobs:
             submodules/Postbox/Sources/MellowsgramMessageArchiveVisibility.swift \
             submodules/Postbox/Sources/MellowsgramPluginMessageEvent.swift \
             submodules/MellowsgramPlugins/Sources/PluginPackage.swift \
+            submodules/MellowsgramPlugins/Sources/PluginNative.swift \
+            submodules/MellowsgramPlugins/Sources/PluginSafety.swift \
             submodules/MellowsgramPlugins/Sources/PluginManager.swift \
             submodules/MellowsgramPlugins/Sources/PluginRuntime.swift \
             submodules/SettingsUI/Sources/MellowsgramPluginItems.swift \

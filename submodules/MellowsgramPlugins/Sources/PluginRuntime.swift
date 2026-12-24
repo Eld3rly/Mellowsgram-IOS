@@ -10,6 +10,12 @@ import JavaScriptCore
     func settingGet(_ key: String) -> JSValue?
     func networkRequest(_ url: String, _ options: String, _ callback: JSValue)
     func log(_ text: String)
+    func hookAdd(_ className: String, _ selector: String, _ phase: String, _ callback: JSValue) -> String?
+    func hookRemove(_ token: String)
+    func nativeClasses() -> String
+    func nativeDescribe(_ className: String, _ selector: String) -> String
+    func nativeCall(_ handle: String, _ selector: String, _ arguments: String) -> String
+    func uiRequest(_ kind: String, _ payload: String, _ callback: JSValue)
 }
 
 private final class MellowsgramPluginHost: NSObject, MellowsgramPluginHostExports {
@@ -27,6 +33,12 @@ private final class MellowsgramPluginHost: NSObject, MellowsgramPluginHostExport
     func settingGet(_ key: String) -> JSValue? { self.runtime?.settingGet(key: key) }
     func networkRequest(_ url: String, _ options: String, _ callback: JSValue) { self.runtime?.networkRequest(url: url, options: options, callback: callback) }
     func log(_ text: String) { self.runtime?.log(text) }
+    func hookAdd(_ className: String, _ selector: String, _ phase: String, _ callback: JSValue) -> String? { return self.runtime?.hookAdd(className: className, selector: selector, phase: phase, callback: callback) }
+    func hookRemove(_ token: String) { self.runtime?.hookRemove(token: token) }
+    func nativeClasses() -> String { return self.runtime?.nativeClasses() ?? "[]" }
+    func nativeDescribe(_ className: String, _ selector: String) -> String { return self.runtime?.nativeDescribe(className: className, selector: selector) ?? "[]" }
+    func nativeCall(_ handle: String, _ selector: String, _ arguments: String) -> String { return self.runtime?.nativeCall(handle: handle, selector: selector, arguments: arguments) ?? "{\"error\":\"Runtime unavailable\"}" }
+    func uiRequest(_ kind: String, _ payload: String, _ callback: JSValue) { self.runtime?.uiRequest(kind: kind, payload: payload, callback: callback) }
 }
 
 final class MellowsgramPluginRuntime {
@@ -43,6 +55,27 @@ final class MellowsgramPluginRuntime {
         }),
         settings: Object.freeze({get: key => __mellowsgramHost.settingGet(String(key))}),
         network: Object.freeze({request: (url, options, callback) => __mellowsgramHost.networkRequest(String(url), JSON.stringify(options || {}), callback)}),
+        hooks: Object.freeze({add: spec => {
+          spec = spec || {};
+          const token = __mellowsgramHost.hookAdd(String(spec.className || ''), String(spec.selector || ''), String(spec.phase || 'before'), spec.handler);
+          if (!token) throw new Error('Hook registration rejected');
+          return Object.freeze({remove: () => __mellowsgramHost.hookRemove(String(token))});
+        }}),
+        native: Object.freeze({
+          classes: () => JSON.parse(__mellowsgramHost.nativeClasses()),
+          describe: (className, selector) => JSON.parse(__mellowsgramHost.nativeDescribe(String(className), String(selector || ''))),
+          call: (handle, selector, args) => {
+            const response = JSON.parse(__mellowsgramHost.nativeCall(String(handle), String(selector), JSON.stringify(args || [])));
+            if (response && response.error) throw new Error(String(response.error));
+            return response ? response.value : null;
+          }
+        }),
+        ui: Object.freeze({
+          alert: options => new Promise(resolve => __mellowsgramHost.uiRequest('alert', JSON.stringify(options || {}), resolve)),
+          confirm: options => new Promise(resolve => __mellowsgramHost.uiRequest('confirm', JSON.stringify(options || {}), result => resolve(result && result.confirmed === true))),
+          prompt: options => new Promise(resolve => __mellowsgramHost.uiRequest('prompt', JSON.stringify(options || {}), result => resolve(result && Object.prototype.hasOwnProperty.call(result, 'value') ? result.value : result))),
+          form: options => new Promise(resolve => __mellowsgramHost.uiRequest('form', JSON.stringify(options || {}), result => resolve(result && Object.prototype.hasOwnProperty.call(result, 'values') ? result.values : result)))
+        }),
         log: text => __mellowsgramHost.log(String(text))
       };
       Object.defineProperty(globalThis, 'Mellowsgram', {value: Object.freeze(api), writable: false, configurable: false});
@@ -52,22 +85,25 @@ final class MellowsgramPluginRuntime {
     let package: MellowsgramPluginPackage
     private weak var manager: MellowsgramPluginManager?
     private let queue: DispatchQueue
+    private let queueKey = DispatchSpecificKey<Void>()
     private let stateLock = NSLock()
     private var active = true
     private var context: JSContext?
     private var host: MellowsgramPluginHost?
     private var callbacks: [String: [JSValue]] = [:]
+    private var hookTokens: Set<String> = []
     private let networkClient = MellowsgramPluginNetworkClient()
 
     init(package: MellowsgramPluginPackage, manager: MellowsgramPluginManager) {
         self.package = package
         self.manager = manager
         self.queue = DispatchQueue(label: "cc.mellowsgram.plugin.\(package.manifest.id)", qos: .utility)
+        self.queue.setSpecific(key: self.queueKey, value: ())
         self.queue.async { [weak self] in self?.load() }
     }
 
     func hasPermission(_ permission: MellowsgramPluginPermission) -> Bool {
-        return self.package.manifest.permissions.contains(permission)
+        return self.manager?.permissionAllowed(pluginId: self.package.manifest.id, permission: permission) ?? false
     }
 
     func stop() {
@@ -75,8 +111,10 @@ final class MellowsgramPluginRuntime {
         self.active = false
         self.stateLock.unlock()
         self.networkClient.cancel()
+        self.manager?.removeHooks(pluginId: self.package.manifest.id)
         self.queue.async { [weak self] in
             self?.callbacks.removeAll()
+            self?.hookTokens.removeAll()
             self?.context = nil
             self?.host = nil
         }
@@ -86,7 +124,10 @@ final class MellowsgramPluginRuntime {
         self.queue.async { [weak self] in
             guard let self, self.isActive else { return }
             for callback in self.callbacks[event] ?? [] {
+                let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, phase: "javascript.callback")
                 callback.call(withArguments: [payload])
+                self.manager?.endExecution(executionId)
+                self.reportContextExceptionIfNeeded()
             }
         }
     }
@@ -98,7 +139,10 @@ final class MellowsgramPluginRuntime {
             var current = data
             for callback in self.callbacks[event] ?? [] {
                 let payload: [String: Any] = ["method": method, "base64": current.base64EncodedString()]
+                let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, hookClass: "MTProto", hookSelector: method, phase: event)
                 let result = callback.call(withArguments: [payload])
+                self.manager?.endExecution(executionId)
+                self.reportContextExceptionIfNeeded()
                 if let encoded = result?.forProperty("base64"), encoded.isString,
                    let replacement = Data(base64Encoded: encoded.toString()), replacement.count <= 64 * 1024 {
                     current = replacement
@@ -123,6 +167,82 @@ final class MellowsgramPluginRuntime {
         }
         guard allowed, callback.isObject, (self.callbacks[event]?.count ?? 0) < 32 else { return }
         self.callbacks[event, default: []].append(callback)
+    }
+
+    fileprivate func hookAdd(className: String, selector: String, phase rawPhase: String, callback: JSValue) -> String? {
+        guard self.hasPermission(.hooksMethods), callback.isObject,
+              className.range(of: #"\A[A-Za-z_][A-Za-z0-9_.]{0,127}\z"#, options: .regularExpression) != nil,
+              selector.range(of: #"\A[A-Za-z_][A-Za-z0-9_:]{0,127}\z"#, options: .regularExpression) != nil,
+              let phase = MellowsgramPluginHookPhase(rawValue: rawPhase) else { return nil }
+        let token = self.manager?.registerHook(pluginId: self.package.manifest.id, className: className, selector: selector, phase: phase) { [weak self] context in
+            guard let self, self.isActive else { return .unchanged }
+            return self.invokeHookCallback(callback, context: context, phase: phase)
+        }
+        if let token { self.hookTokens.insert(token) }
+        return token
+    }
+
+    fileprivate func hookRemove(token: String) {
+        guard self.hookTokens.remove(token) != nil else { return }
+        self.manager?.removeHook(token: token)
+    }
+
+    fileprivate func nativeClasses() -> String {
+        guard self.hasPermission(.nativeReflection) else { return "[]" }
+        let value = self.manager?.nativeBroker.classes() ?? []
+        return (try? self.jsonString(value)) ?? "[]"
+    }
+
+    fileprivate func nativeDescribe(className: String, selector: String) -> String {
+        guard self.hasPermission(.nativeReflection) else { return "[]" }
+        let value = self.manager?.nativeBroker.describe(className, selector: selector.isEmpty ? nil : selector) ?? []
+        return (try? self.jsonString(value)) ?? "[]"
+    }
+
+    fileprivate func nativeCall(handle: String, selector: String, arguments: String) -> String {
+        guard self.hasPermission(.nativeReflection) else { return "{\"error\":\"Native reflection permission denied\"}" }
+        guard let data = arguments.data(using: .utf8), let raw = try? JSONSerialization.jsonObject(with: data) as? [Any] else {
+            return "{\"error\":\"Arguments must be an array of safe values\"}"
+        }
+        do {
+            let values = try raw.map { try MellowsgramPluginValueCodec.decode($0) }
+            let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, hookClass: "native", hookSelector: selector, phase: "native.reflection.call")
+            defer { self.manager?.endExecution(executionId) }
+            let result = try self.manager?.nativeBroker.call(handle: handle, selector: selector, arguments: values) ?? .null
+            return try self.jsonString(["value": MellowsgramPluginValueCodec.object(result)])
+        } catch {
+            return (try? self.jsonString(["error": error.localizedDescription])) ?? "{\"error\":\"Native call failed\"}"
+        }
+    }
+
+    fileprivate func uiRequest(kind: String, payload: String, callback: JSValue) {
+        let permission: MellowsgramPluginPermission = kind == "form" ? .uiCustom : .uiDialogs
+        guard self.hasPermission(permission), callback.isObject,
+              let data = payload.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let title = object["title"] as? String, !title.isEmpty, title.count <= 120 else {
+            callback.call(withArguments: [["error": "UI permission or payload rejected"]])
+            return
+        }
+        let request = MellowsgramPluginUIRequest(
+            id: UUID().uuidString,
+            pluginId: self.package.manifest.id,
+            kind: kind,
+            title: String(title.prefix(120)),
+            message: (object["message"] as? String).map { String($0.prefix(2_000)) },
+            placeholder: (object["placeholder"] as? String).map { String($0.prefix(256)) },
+            fields: Self.decodeUIFields(object["fields"])
+        )
+        let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, phase: "native.ui." + kind)
+        self.manager?.presentUI(request) { [weak self] result in
+            guard let self else { return }
+            self.queue.async {
+                guard self.isActive else { return }
+                callback.call(withArguments: [result])
+                self.manager?.endExecution(executionId)
+                self.reportContextExceptionIfNeeded()
+            }
+        }
     }
 
     fileprivate func registerMenu(id: String, title: String, iconName: String) {
@@ -209,6 +329,63 @@ final class MellowsgramPluginRuntime {
         print("Mellowsgram plugin \(self.package.manifest.id): \(text.prefix(500))")
     }
 
+    private func invokeHookCallback(_ callback: JSValue, context: MellowsgramPluginHookContext, phase: MellowsgramPluginHookPhase) -> MellowsgramPluginHookDecision {
+        let payload: [String: Any] = [
+            "className": context.className,
+            "selector": context.selector,
+            "args": context.arguments.map(MellowsgramPluginValueCodec.object),
+            "result": context.result.map(MellowsgramPluginValueCodec.object) ?? NSNull()
+        ]
+        let invoke = {
+            let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, hookClass: context.className, hookSelector: context.selector, phase: "hook.\(phase.rawValue)")
+            let value = callback.call(withArguments: [payload])
+            self.manager?.endExecution(executionId)
+            self.reportContextExceptionIfNeeded()
+            return value
+        }
+        let result: JSValue?
+        if DispatchQueue.getSpecific(key: self.queueKey) != nil {
+            result = invoke()
+        } else {
+            result = self.queue.sync(execute: invoke)
+        }
+        guard let result, !result.isNull, !result.isUndefined else { return .unchanged }
+        if let args = result.forProperty("args"), !args.isUndefined, let object = args.toObject() {
+            if let values = try? MellowsgramPluginValueCodec.decode(object), case let .array(array) = values {
+                return .arguments(array)
+            }
+        }
+        if let replacement = result.forProperty("result"), !replacement.isUndefined, !replacement.isNull,
+           let value = try? MellowsgramPluginValueCodec.decode(replacement) {
+            return .result(value)
+        }
+        if phase == .replace, let value = try? MellowsgramPluginValueCodec.decode(result) {
+            return .result(value)
+        }
+        return .unchanged
+    }
+
+    private func reportContextExceptionIfNeeded() {
+        guard let exception = self.context?.exception else { return }
+        self.context?.exception = nil
+        self.manager?.reportRuntimeError(pluginId: self.package.manifest.id, message: exception.toString())
+    }
+
+    private func jsonString(_ value: Any) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: value, options: [])
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func decodeUIFields(_ raw: Any?) -> [MellowsgramPluginUIField]? {
+        guard let values = raw as? [[String: Any]], values.count <= 32 else { return nil }
+        return values.compactMap { value in
+            guard let type = value["type"] as? String, ["text", "switch", "slider", "button"].contains(type),
+                  let id = value["id"] as? String, id.count <= 60,
+                  let title = value["title"] as? String, !title.isEmpty, title.count <= 120 else { return nil }
+            return MellowsgramPluginUIField(type: type, id: id, title: title, placeholder: value["placeholder"] as? String, min: value["min"] as? Double, max: value["max"] as? Double, step: value["step"] as? Double)
+        }
+    }
+
     private var isActive: Bool {
         self.stateLock.lock()
         let result = self.active
@@ -218,6 +395,8 @@ final class MellowsgramPluginRuntime {
 
     private func load() {
         guard self.isActive, let context = JSContext() else { return }
+        let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, phase: "plugin.load")
+        defer { self.manager?.endExecution(executionId) }
         self.context = context
         let host = MellowsgramPluginHost(runtime: self)
         self.host = host
@@ -228,6 +407,7 @@ final class MellowsgramPluginRuntime {
         context.setObject(host, forKeyedSubscript: "__mellowsgramHost" as NSString)
         context.evaluateScript(Self.bootstrap)
         context.evaluateScript(self.package.source, withSourceURL: URL(string: "mellowsgram-plugin://\(self.package.manifest.id)")!)
+        self.reportContextExceptionIfNeeded()
     }
 }
 

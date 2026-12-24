@@ -1297,6 +1297,56 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             MellowsgramNetworkPluginHooks.install { direction, method, data, completion in
                 MellowsgramPluginManager.shared.intercept(direction: direction == .request ? .request : .response, method: method, data: data, completion: completion)
             }
+            MellowsgramPluginManager.shared.setUIHandler { [weak self] request, completion in
+                guard let self else {
+                    completion(["cancelled": true])
+                    return
+                }
+                let alert: UIAlertController
+                switch request.kind {
+                case "prompt":
+                    alert = UIAlertController(title: request.title, message: request.message, preferredStyle: .alert)
+                    alert.addTextField { field in field.placeholder = request.placeholder }
+                    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: { _ in completion(["cancelled": true]) }))
+                    alert.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in completion(["value": alert.textFields?.first?.text ?? ""]) }))
+                case "form":
+                    let fields = request.fields ?? []
+                    let fieldSummary = fields.filter { $0.type != "text" }.map { "\($0.title) (\($0.type))" }.joined(separator: "\n")
+                    let message = [request.message, fieldSummary.isEmpty ? nil : fieldSummary].compactMap { $0 }.joined(separator: "\n\n")
+                    alert = UIAlertController(title: request.title, message: message.isEmpty ? nil : message, preferredStyle: .alert)
+                    for field in fields where field.type == "text" {
+                        alert.addTextField { textField in
+                            textField.placeholder = field.placeholder ?? field.title
+                        }
+                    }
+                    alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: { _ in completion(["cancelled": true]) }))
+                    alert.addAction(UIAlertAction(title: "Done", style: .default, handler: { _ in
+                        var values: [String: Any] = [:]
+                        var textIndex = 0
+                        for field in fields {
+                            if field.type == "text" {
+                                let textValue = textIndex < (alert.textFields?.count ?? 0) ? alert.textFields?[textIndex]?.text : nil
+                                values[field.id] = textValue ?? ""
+                                textIndex += 1
+                            } else if field.type == "switch" {
+                                values[field.id] = false
+                            } else if field.type == "slider" {
+                                values[field.id] = field.min ?? 0
+                            } else {
+                                values[field.id] = NSNull()
+                            }
+                        }
+                        completion(["values": values])
+                    }))
+                default:
+                    alert = UIAlertController(title: request.title, message: request.message, preferredStyle: .alert)
+                    if request.kind == "confirm" {
+                        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel, handler: { _ in completion(["confirmed": false]) }))
+                    }
+                    alert.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in completion(["confirmed": true]) }))
+                }
+                self.mainWindow.presentNative(alert)
+            }
             self.mellowsgramPluginAccountsDisposable.set((sharedContext.activeAccountContexts |> deliverOnMainQueue).start(next: { _, contexts, _ in
                 let active = contexts.map { _, accountContext, _ in
                     let account = accountContext.account
@@ -1622,6 +1672,28 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         authorizeNotifications = false
                     }
                     self.registerForNotifications(context: context.context, authorize: authorizeNotifications)
+
+                    if let incident = MellowsgramPluginManager.shared.consumePendingIncident() {
+                        let languageCode = context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
+                        let suspected = incident.suspectedPluginId.flatMap { id in MellowsgramPluginManager.shared.installed().first(where: { $0.manifest.id == id }) }
+                        let message: String
+                        if let suspected {
+                            message = languageCode.lowercased().hasPrefix("ru")
+                                ? "Один из плагинов вызвал сбой Mellowsgram.\nВсе плагины отключены в Safe Mode.\nВероятный виновник: \(suspected.manifest.name) версии \(suspected.manifest.version)."
+                                : "A plugin probably caused Mellowsgram to crash.\nAll plugins are disabled in Safe Mode.\nLikely culprit: \(suspected.manifest.name) version \(suspected.manifest.version)."
+                        } else {
+                            message = languageCode.lowercased().hasPrefix("ru")
+                                ? "Mellowsgram завершился с ошибкой при включённых плагинах.\nВсе плагины отключены в Safe Mode.\nНе удалось определить конкретный плагин."
+                                : "Mellowsgram crashed while plugins were enabled.\nAll plugins are disabled in Safe Mode.\nThe specific plugin could not be determined."
+                        }
+                        let alert = UIAlertController(title: "Safe Mode", message: message, preferredStyle: .alert)
+                        alert.addAction(UIAlertAction(title: languageCode.lowercased().hasPrefix("ru") ? "Открыть плагины" : "Open Plugins", style: .default, handler: { [weak self] _ in
+                            guard let self else { return }
+                            self.mainWindow.present(mellowsgramPluginsController(context: context.context), on: .root)
+                        }))
+                        alert.addAction(UIAlertAction(title: languageCode.lowercased().hasPrefix("ru") ? "Оставить Safe Mode" : "Leave Safe Mode", style: .cancel))
+                        self.mainWindow.presentNative(alert)
+                    }
                     
                     self.resetIntentsIfNeeded(context: context.context)
                     self.crashReportPromptDisposable.set(setupCrashReportPrompt(context: context.context, isInternalBuild: buildConfig.isInternalBuild, navigationController: context.rootController, present: { [weak appDelegate = self, weak applicationContext = context] controller in

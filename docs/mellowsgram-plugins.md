@@ -26,7 +26,7 @@ Start with [the example plugin](../examples/hello.plugin). After installing it, 
 
 The supported setting types are `switch` (the default, with a boolean `defaultValue`), `slider` (numeric `min`, `max`, `step`, and `defaultValue`), and `button` (no value). At most 20 settings are accepted. Old plugins using only boolean settings still work. A button emits `settings.button` with `{key}`; a switch or slider emits `settings.changed` with `{key, value}`. `Mellowsgram.settings.get(key)` returns a boolean or number for value controls.
 
-Unknown permissions, malformed settings, and unsupported API versions cause installation to fail. The runtime checks permissions before exposing each event or operation. Declaring a permission does not automatically grant an unrelated capability.
+Unknown permissions, malformed settings, and unsupported API versions cause installation to fail. API versions 1 and 2 are accepted; the v2 bridge adds hooks, native reflection, and UI requests. The runtime checks permissions before exposing each event or operation. Declaring a permission does not automatically grant an unrelated capability.
 
 | Permission | Capability | Dangerous |
 | --- | --- | --- |
@@ -37,8 +37,15 @@ Unknown permissions, malformed settings, and unsupported API versions cause inst
 | `storage` | Persist JSON values locally | No |
 | `mtproto.intercept` | Inspect and synchronously replace MTProto bytes | Yes |
 | `network` | Send HTTPS requests to manifest domains | Yes |
+| `hooks.methods` | Register `before`, `after`, and `replace` hooks at exposed hook points | Yes |
+| `native.reflection` | Enumerate Objective-C classes and call broker-registered native handles | Yes |
+| `native.fullAccess` | Full Mellowsgram runtime broker and hook-registry access | **Critical** |
+| `ui.dialogs` | Show alerts and text prompts | Yes |
+| `ui.custom` | Show declarative plugin forms | Yes |
 
 When a plugin requests dangerous permissions, the installation dialog warns the user to verify its publisher. The information button repeats the full permission list. Plugins do not get network access just because they can read messages or intercept MTProto.
+
+`native.fullAccess` is never enabled by installation. A second confirmation in the plugin information screen is required, and installing an updated file resets that consent. Full access is limited to the Mellowsgram broker and registered hook points: it is not a jailbreak, does not expose Keychain, other app containers, other processes, arbitrary pointers, variadic calls, or unsupported native structures.
 
 ## Events and actions
 
@@ -104,3 +111,41 @@ Mellowsgram.on("mtproto.request", event => {
 Payloads are limited to 64 KB. Each plugin has 35 ms to answer; a timeout disables it and leaves the original bytes in place. The network bridge has a final 50 ms deadline. Invalid replacement bytes can cause TL parsing errors or rejected RPCs. Test modifications against specific methods and TL constructors.
 
 This is Mellowsgram's own JavaScript format; Exteragram Python and AyuGram desktop plugins do not load directly. There is no general JavaScript `fetch` or filesystem API exposed by this host.
+
+## Hooks, reflection, and UI (API v2)
+
+Hooks run in deterministic `pluginId` order and are guarded against recursion. A plugin that throws or exceeds a callback deadline is disabled without taking down the app. A hook returns `{args}` from `before`, `{result}` from `after`, or `{result}` from `replace`:
+
+```javascript
+const hook = Mellowsgram.hooks.add({
+  className: "ChatController",
+  selector: "sendMessage:",
+  phase: "before",
+  handler: ({args}) => ({args})
+});
+hook.remove();
+```
+
+Native values are limited to `null`, booleans, finite numbers, strings, base64 byte objects, arrays, dictionaries, and opaque handles. The broker rejects raw pointers, variadic calls, and unregistered selectors. Objective-C classes can be inspected with `Mellowsgram.native.classes()` and `Mellowsgram.native.describe(className, selector)`. Stable pure-Swift points use the same registry through `MellowsgramHookRegistry.register(...)` in the app target.
+
+Dialogs and forms are declarative and return promises. All presentation happens on the main thread and is cancelled when a plugin is disabled:
+
+```javascript
+await Mellowsgram.ui.alert({title: "Plugin", message: "Finished"});
+const confirmed = await Mellowsgram.ui.confirm({title: "Plugin", message: "Continue?"});
+const name = await Mellowsgram.ui.prompt({title: "Rename", placeholder: "New name"});
+const values = await Mellowsgram.ui.form({
+  title: "Settings",
+  fields: [
+    {type: "text", id: "name", title: "Name"},
+    {type: "switch", id: "enabled", title: "Enabled"},
+    {type: "slider", id: "limit", title: "Limit", min: 1, max: 100, step: 1}
+  ]
+});
+```
+
+## Safe Mode and crash recovery
+
+The Plugins screen has a global Safe Mode switch. It blocks every runtime while preserving each plugin's logical enabled state; turning it off recreates the runtimes that were enabled before the block. Disabling an individual plugin while Safe Mode is active stays disabled.
+
+Before loading a plugin or entering JavaScript, MTProto, reflection, hook, or UI code, Mellowsgram writes a small atomic execution marker. If the process crashes with that marker left behind, the next launch enters Safe Mode and labels that plugin as a **likely** culprit. A newly delivered crash report without a marker also enables Safe Mode, but the culprit remains unknown. The recovery alert never turns Safe Mode off automatically.
