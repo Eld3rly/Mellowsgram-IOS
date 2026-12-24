@@ -150,7 +150,8 @@ jobs:
 
       - name: Set build number
         shell: bash
-        run: echo "BUILD_NUMBER=$((10000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+        # Both channels use seconds since 2020-01-01 UTC, so a newer InDev build can update an installed release.
+        run: echo "BUILD_NUMBER=$(( $(date -u +%s) - 1577836800 ))" >> "$GITHUB_ENV"
 
       - name: Build device IPA
         shell: bash
