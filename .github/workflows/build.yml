@@ -126,6 +126,7 @@ jobs:
             submodules/TelegramUI/Sources/AppDelegate.swift \
             submodules/CrashReporting/Sources/CrashReportStore.swift \
             submodules/DebugSettingsUI/Sources/CrashReportsController.swift \
+            submodules/DebugSettingsUI/Sources/SimPlanStatusCheck.swift \
             submodules/TelegramUI/Components/Settings/SettingsModel/Sources/SettingsRows.swift \
             submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings/SettingsActions.swift \
             submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift \
