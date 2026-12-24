@@ -347,7 +347,23 @@ final class MellowsgramPluginRuntime {
         if DispatchQueue.getSpecific(key: self.queueKey) != nil {
             result = invoke()
         } else {
-            result = self.queue.sync(execute: invoke)
+            let semaphore = DispatchSemaphore(value: 0)
+            let resultLock = NSLock()
+            var pendingResult: JSValue?
+            self.queue.async {
+                let value = invoke()
+                resultLock.lock()
+                pendingResult = value
+                resultLock.unlock()
+                semaphore.signal()
+            }
+            if semaphore.wait(timeout: .now() + .milliseconds(35)) == .timedOut {
+                self.manager?.reportRuntimeError(pluginId: self.package.manifest.id, message: "Hook callback timed out")
+                return .unchanged
+            }
+            resultLock.lock()
+            result = pendingResult
+            resultLock.unlock()
         }
         guard let result, !result.isNull, !result.isUndefined else { return .unchanged }
         if let args = result.forProperty("args"), !args.isUndefined, let object = args.toObject() {

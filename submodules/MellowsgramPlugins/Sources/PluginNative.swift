@@ -42,7 +42,11 @@ public enum MellowsgramPluginValueCodec {
         guard depth <= 8 else { throw MellowsgramPluginNativeError.unsupportedValue }
         if value is NSNull { return .null }
         if let value = value as? Bool { return .boolean(value) }
-        if let value = value as? NSNumber { return .number(value.doubleValue) }
+        if let value = value as? NSNumber {
+            let number = value.doubleValue
+            guard number.isFinite else { throw MellowsgramPluginNativeError.unsupportedValue }
+            return .number(number)
+        }
         if let value = value as? String { return .string(String(value.prefix(16_384))) }
         if let value = value as? Data {
             guard value.count <= 64 * 1024 else { throw MellowsgramPluginNativeError.unsupportedValue }
