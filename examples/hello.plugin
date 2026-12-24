@@ -2,20 +2,28 @@
 {
   "id": "example.hello",
   "name": "Hello Plugin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 1,
-  "description": "Adds a message menu action and remembers the last chat",
+  "description": "Shows a menu action and demonstrates switch, slider, and button settings",
   "permissions": ["messages.read", "ui.menu", "ui.settings", "storage"],
-  "settings": [{"id": "rememberChat", "title": "Remember the last chat", "defaultValue": true}]
+  "settings": [
+    {"id": "rememberChat", "title": "Remember the last chat", "defaultValue": true},
+    {"id": "logLength", "title": "Log text length", "type": "slider", "min": 1, "max": 100, "step": 1, "defaultValue": 24},
+    {"id": "forgetChat", "title": "Forget last chat", "type": "button"}
+  ]
 }
 */
 
-Mellowsgram.menu.add("hello", "Hello from plugin");
+Mellowsgram.menu.add("hello", "Hello from plugin", {icon: "hand.wave.fill"});
 Mellowsgram.on("menu.hello", event => {
-  Mellowsgram.log(`Hello from chat ${event.peerId}`);
+  const length = Mellowsgram.settings.get("logLength");
+  Mellowsgram.log(`Hello from chat ${String(event.peerId).slice(0, length)}`);
 });
 Mellowsgram.on("message.added", event => {
   if (Mellowsgram.settings.get("rememberChat")) {
     Mellowsgram.storage.set("lastChat", event.peerId);
   }
+});
+Mellowsgram.on("settings.button", event => {
+  if (event.key === "forgetChat") Mellowsgram.storage.set("lastChat", null);
 });

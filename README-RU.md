@@ -43,6 +43,7 @@
 ## Подробнее
 
 - [Как работают локальная история, Ghost Mode и Bark](docs/mellowsgram-privacy.md)
+- [API JavaScript-плагинов, разрешения и примеры](docs/mellowsgram-plugins.md)
 - [Сборка из исходников](docs/mellowsgram-build.md)
 
 Mellowsgram — независимый проект на базе [Telegram iOS](https://github.com/TelegramMessenger/Telegram-iOS), вдохновлённый [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop). Он не связан с Telegram или AyuGram.

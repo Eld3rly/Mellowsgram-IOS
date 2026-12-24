@@ -11,6 +11,7 @@ public struct MellowsgramPluginMenuItem {
     public let pluginId: String
     public let id: String
     public let title: String
+    public let iconName: String
 }
 
 public struct MellowsgramPluginMessageSnapshot {
@@ -74,6 +75,7 @@ public final class MellowsgramPluginManager {
     }
 
     private let lock = NSLock()
+    private let storageLock = NSLock()
     private let directory: URL
     private var packages: [String: MellowsgramPluginPackage] = [:]
     private var enabledIds = Set<String>()
@@ -167,7 +169,9 @@ public final class MellowsgramPluginManager {
         self.lock.unlock()
         previous?.stop()
         try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(id).appendingPathExtension("plugin"))
+        self.storageLock.lock()
         try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(id).appendingPathExtension("json"))
+        self.storageLock.unlock()
         self.publishSnapshots()
     }
 
@@ -209,26 +213,62 @@ public final class MellowsgramPluginManager {
         ])
     }
 
-    public func settingValue(pluginId: String, key: String) -> Bool? {
+    public func settingValue(pluginId: String, key: String) -> MellowsgramPluginSettingValue? {
         self.lock.lock()
         let definition = self.packages[pluginId]?.manifest.settings?.first(where: { $0.id == key })
         self.lock.unlock()
-        guard let definition else { return nil }
-        switch self.storageGet(pluginId: pluginId, key: "setting.\(key)") {
-        case "true": return true
-        case "false": return false
-        default: return definition.defaultValue
+        guard let definition, let defaultValue = definition.defaultValue else { return nil }
+        guard let stored = self.storageGet(pluginId: pluginId, key: "setting.\(key)") else { return defaultValue }
+        switch defaultValue {
+        case .boolean:
+            if stored == "true" { return .boolean(true) }
+            if stored == "false" { return .boolean(false) }
+        case .number:
+            if let value = Double(stored), value.isFinite,
+               let min = definition.min, let max = definition.max, value >= min && value <= max {
+                return .number(value)
+            }
         }
+        return defaultValue
     }
 
-    public func setSetting(pluginId: String, key: String, value: Bool) {
-        guard self.settingValue(pluginId: pluginId, key: key) != nil else { return }
-        self.storageSet(pluginId: pluginId, key: "setting.\(key)", value: value ? "true" : "false")
+    public func setSetting(pluginId: String, key: String, value: MellowsgramPluginSettingValue) {
+        self.lock.lock()
+        let definition = self.packages[pluginId]?.manifest.settings?.first(where: { $0.id == key })
+        self.lock.unlock()
+        guard let definition else { return }
+        let stored: String
+        let eventValue: Any
+        switch (definition.kind, value) {
+        case let (.toggle, .boolean(boolean)):
+            stored = boolean ? "true" : "false"
+            eventValue = boolean
+        case let (.slider, .number(number)):
+            guard number.isFinite, let min = definition.min, let max = definition.max,
+                  let step = definition.step else { return }
+            let snapped = Swift.min(max, Swift.max(min, min + ((number - min) / step).rounded() * step))
+            stored = String(snapped)
+            eventValue = snapped
+        default:
+            return
+        }
+        guard self.storageSet(pluginId: pluginId, key: "setting.\(key)", value: stored) else {
+            self.publishSnapshots()
+            return
+        }
         self.lock.lock()
         let runtime = self.runtimes[pluginId]
         self.lock.unlock()
-        runtime?.emit("settings.changed", payload: ["key": key, "value": value])
+        runtime?.emit("settings.changed", payload: ["key": key, "value": eventValue])
         self.publishSnapshots()
+    }
+
+    public func pressSettingButton(pluginId: String, key: String) {
+        self.lock.lock()
+        let button = self.packages[pluginId]?.manifest.settings?.contains(where: { $0.id == key && $0.kind == .button }) ?? false
+        let runtime = self.runtimes[pluginId]
+        self.lock.unlock()
+        if button { runtime?.emit("settings.button", payload: ["key": key]) }
     }
 
     public func intercept(direction: MellowsgramPluginNetworkDirection, method: String, data: Data, completion: @escaping (Data) -> Void) {
@@ -262,12 +302,12 @@ public final class MellowsgramPluginManager {
         next(0, data)
     }
 
-    func registerMenuItem(pluginId: String, id: String, title: String) {
+    func registerMenuItem(pluginId: String, id: String, title: String, iconName: String) {
         self.lock.lock()
         guard self.enabledIds.contains(pluginId) else { self.lock.unlock(); return }
         var items = self.menuItemsByPlugin[pluginId] ?? []
         if !items.contains(where: { $0.id == id }), items.count < 20 {
-            items.append(MellowsgramPluginMenuItem(pluginId: pluginId, id: id, title: title))
+            items.append(MellowsgramPluginMenuItem(pluginId: pluginId, id: id, title: title, iconName: iconName))
             self.menuItemsByPlugin[pluginId] = items
         }
         self.lock.unlock()
@@ -290,20 +330,29 @@ public final class MellowsgramPluginManager {
 
     func storageGet(pluginId: String, key: String) -> String? {
         guard key.count <= 128 else { return nil }
+        self.storageLock.lock()
+        defer { self.storageLock.unlock() }
         let url = self.directory.appendingPathComponent(pluginId).appendingPathExtension("json")
         guard let data = try? Data(contentsOf: url),
               let values = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
         return values[key]
     }
 
-    func storageSet(pluginId: String, key: String, value: String) {
-        guard key.count <= 128, value.utf8.count <= 64 * 1024 else { return }
+    @discardableResult
+    func storageSet(pluginId: String, key: String, value: String) -> Bool {
+        guard key.count <= 128, value.utf8.count <= 64 * 1024 else { return false }
+        self.storageLock.lock()
+        defer { self.storageLock.unlock() }
         let url = self.directory.appendingPathComponent(pluginId).appendingPathExtension("json")
         let values = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
         var updated = values
         updated[key] = value
-        if let data = try? JSONEncoder().encode(updated), data.count <= 256 * 1024 {
-            try? data.write(to: url, options: .atomic)
+        guard let data = try? JSONEncoder().encode(updated), data.count <= 256 * 1024 else { return false }
+        do {
+            try data.write(to: url, options: .atomic)
+            return true
+        } catch {
+            return false
         }
     }
 

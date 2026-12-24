@@ -43,6 +43,7 @@ For updates, follow [@mellowsgram](https://t.me/mellowsgram).
 ## More details
 
 - [How local history, Ghost Mode and Bark work](docs/mellowsgram-privacy.md)
+- [JavaScript plugin API, permissions and examples](docs/mellowsgram-plugins.md)
 - [Build from source](docs/mellowsgram-build.md)
 
 Mellowsgram is an independent project based on [Telegram iOS](https://github.com/TelegramMessenger/Telegram-iOS) and inspired by [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop). It is not affiliated with either project.

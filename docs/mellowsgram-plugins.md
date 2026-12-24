@@ -1,35 +1,48 @@
 # Mellowsgram JavaScript plugins
 
-Plugins use JavaScriptCore in the main app. A plugin is a UTF-8 JavaScript file with a `.plugin` extension and a manifest comment at the top. Install from a Telegram document or **Mellowsgram Settings → Plugins → Import .plugin file**. The app shows the plugin name, version, permissions, and a warning before installation. Installing an update replaces the previous file and runs the new version only after confirmation.
+A plugin is a UTF-8 JavaScript file with a `.plugin` extension and a JSON manifest in its opening comment. Install it from a Telegram document or **Mellowsgram Settings → Plugins → Import .plugin file**. The installation dialog lists permissions and approved network domains. An update replaces the previous file only after confirmation.
+
+Start with [the example plugin](../examples/hello.plugin). After installing it, long-press one regular message: **Hello from plugin** should appear with a hand icon. The action writes to the app log. Turn off the plugin in **Settings → Plugins** and the action should disappear. The row also has a settings button when controls are declared and an information button showing the ID, version, description, permissions, domains, and errors.
+
+## Manifest
 
 ```javascript
 /* mellowsgram-plugin
 {
   "id": "example.hello",
   "name": "Hello Plugin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 1,
-  "description": "Adds a message menu action",
+  "description": "A small example",
   "permissions": ["messages.read", "ui.menu", "ui.settings", "storage"],
-  "settings": [{"id": "rememberChat", "title": "Remember the last chat", "defaultValue": true}]
+  "settings": [
+    {"id": "rememberChat", "title": "Remember chat", "defaultValue": true},
+    {"id": "volume", "title": "Volume", "type": "slider", "min": 0, "max": 100, "step": 5, "defaultValue": 50},
+    {"id": "reset", "title": "Reset", "type": "button"}
+  ]
 }
 */
-
-Mellowsgram.menu.add("hello", "Hello from plugin");
-Mellowsgram.on("menu.hello", event => {
-  Mellowsgram.log(`Opened in chat ${event.peerId}`);
-});
-
-Mellowsgram.on("message.added", event => {
-  if (Mellowsgram.settings.get("rememberChat")) {
-    Mellowsgram.storage.set("lastChat", event.peerId);
-  }
-});
 ```
 
-## API v1
+The supported setting types are `switch` (the default, with a boolean `defaultValue`), `slider` (numeric `min`, `max`, `step`, and `defaultValue`), and `button` (no value). At most 20 settings are accepted. Old plugins using only boolean settings still work. A button emits `settings.button` with `{key}`; a switch or slider emits `settings.changed` with `{key, value}`. `Mellowsgram.settings.get(key)` returns a boolean or number for value controls.
 
-`Mellowsgram.on(event, handler)` registers a synchronous handler. Available events:
+Unknown permissions, malformed settings, and unsupported API versions cause installation to fail. The runtime checks permissions before exposing each event or operation. Declaring a permission does not automatically grant an unrelated capability.
+
+| Permission | Capability | Dangerous |
+| --- | --- | --- |
+| `messages.read` | Receive local message events with text and IDs | Yes |
+| `messages.send` | Send text as an open account | Yes |
+| `ui.menu` | Add message menu actions | No |
+| `ui.settings` | Show controls and receive settings events | No |
+| `storage` | Persist JSON values locally | No |
+| `mtproto.intercept` | Inspect and synchronously replace MTProto bytes | Yes |
+| `network` | Send HTTPS requests to manifest domains | Yes |
+
+When a plugin requests dangerous permissions, the installation dialog warns the user to verify its publisher. The information button repeats the full permission list. Plugins do not get network access just because they can read messages or intercept MTProto.
+
+## Events and actions
+
+Register synchronous handlers with `Mellowsgram.on(event, handler)`:
 
 | Event | Permission | Payload |
 | --- | --- | --- |
@@ -37,25 +50,49 @@ Mellowsgram.on("message.added", event => {
 | `message.edited` | `messages.read` | Same, with `previousText` |
 | `message.deleted` | `messages.read` | Snapshot immediately before deletion |
 | `menu.<id>` | `ui.menu` | Account, chat and message IDs |
-| `settings.changed` | `ui.settings` | Setting `key` and new boolean `value` |
+| `settings.changed` | `ui.settings` | Setting `key` and new boolean or numeric `value` |
+| `settings.button` | `ui.settings` | Pressed button `key` |
 | `mtproto.request` | `mtproto.intercept` | Method name and TL payload as base64 |
 | `mtproto.response` | `mtproto.intercept` | Method name and TL response body as base64 |
 
-IDs are strings except `messageId` and `namespace`, which are 32-bit integers. Message events fire after the local database transaction commits. Handlers run on the plugin's own serial queue. They cannot cancel a database transaction.
+IDs are strings except `messageId` and `namespace`, which are 32-bit integers. Message events fire after the local database transaction commits; handlers run on the plugin's own serial queue and cannot cancel the transaction.
 
-`Mellowsgram.menu.add(id, title)` registers a message context menu action. Register `Mellowsgram.on("menu." + id, handler)` to handle taps. IDs contain letters, digits, `_` or `-` and may have up to 60 characters; each plugin can add up to 20 actions.
+`Mellowsgram.menu.add(id, title, {icon: "star.fill"})` adds an action to the menu of one selected regular message. `icon` is an optional **SF Symbol name**; if it is omitted or not available on the current iOS version, a puzzle-piece icon appears. Embedded PNG or SVG icons are not currently supported. IDs may contain letters, digits, `_`, or `-`, up to 60 characters; each plugin can add up to 20 actions.
 
-`Mellowsgram.sendText(accountId, peerId, text)` sends a text message. Requires `messages.send`. It accepts a message up to 4096 characters and uses an account currently open in the app.
+`Mellowsgram.sendText(accountId, peerId, text)` needs `messages.send`, accepts up to 4096 characters, and uses an account currently open in the app.
 
-`Mellowsgram.storage.get(key)` and `.set(key, JSONValue)` provide local persistent JSON storage. Requires `storage`. Each value is limited to 64 KB, and total storage is limited to 256 KB per plugin.
+`Mellowsgram.storage.get(key)` and `.set(key, JSONValue)` need `storage`. Each value is limited to 64 KB and each plugin to 256 KB total. `Mellowsgram.log(text)` writes a short line to app logs.
 
-Declare up to 20 toggle settings in `manifest.settings` with an `id`, `title`, and boolean `defaultValue`. Include `ui.settings` in permissions. `Mellowsgram.settings.get(id)` returns the current value; the plugin detail screen has a **Configure** button, and changes emit `settings.changed`.
+## Network requests
 
-`Mellowsgram.log(text)` writes a short line to app logs.
+Declare `network` and an exact list of HTTPS hostnames in `networkDomains`:
+
+```javascript
+/* mellowsgram-plugin
+{
+  "id": "example.weather",
+  "name": "Weather",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permissions": ["network", "ui.menu"],
+  "networkDomains": ["api.example.org"]
+}
+*/
+
+Mellowsgram.menu.add("weather", "Check weather", {icon: "cloud.sun"});
+Mellowsgram.on("menu.weather", () => {
+  Mellowsgram.network.request("https://api.example.org/forecast", {method: "GET"}, result => {
+    if (result.error) Mellowsgram.log(result.error);
+    else Mellowsgram.log(`HTTP ${result.status}: ${result.body}`);
+  });
+});
+```
+
+`Mellowsgram.network.request(url, options, callback)` is asynchronous. `options` accepts `method` (`GET` or `POST`), a UTF-8 `body` for POST, and `headers` containing only `Accept` and `Content-Type`. The callback receives `{status, body, base64}` or `{error}`. The host checks the hostname against `networkDomains` on **every request**. It rejects HTTP, credentials in URLs, nonstandard ports, and redirects. Cookies and credential storage are disabled. Requests time out after 10 seconds, with a 64 KB request body, 256 KB response, four concurrent requests, and 60 requests per minute per plugin. These limits prevent a plugin from reaching arbitrary hosts; users should still inspect code from unfamiliar publishers before granting network access.
 
 ## MTProto interception
 
-A handler can inspect the `method` and `base64` fields. To replace the TL-serialized payload, return `{base64: "..."}` synchronously. Return `undefined` to keep the original bytes. For example:
+Handlers may inspect `method` and `base64`. To replace a TL-serialized payload, return `{base64: "..."}` synchronously; return `undefined` to keep the original bytes.
 
 ```javascript
 Mellowsgram.on("mtproto.request", event => {
@@ -64,6 +101,6 @@ Mellowsgram.on("mtproto.request", event => {
 });
 ```
 
-The host processes payloads up to 64 KB. Each plugin has 35 ms to answer; a timeout disables it and leaves the original bytes in place. The network bridge has a final 50 ms deadline. Invalid replacement bytes can cause TL parsing errors or rejected RPCs. Plugins should test changes against specific methods and TL constructors. There is no general JavaScript `fetch` or filesystem API exposed by this host.
+Payloads are limited to 64 KB. Each plugin has 35 ms to answer; a timeout disables it and leaves the original bytes in place. The network bridge has a final 50 ms deadline. Invalid replacement bytes can cause TL parsing errors or rejected RPCs. Test modifications against specific methods and TL constructors.
 
-This API uses Mellowsgram's own JS format; Exteragram Python and AyuGram desktop plugins do not load directly.
+This is Mellowsgram's own JavaScript format; Exteragram Python and AyuGram desktop plugins do not load directly. There is no general JavaScript `fetch` or filesystem API exposed by this host.

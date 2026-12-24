@@ -104,6 +104,7 @@ jobs:
           python3 -m unittest discover -s server/tests
           python3 -m unittest discover -s ci/tests -p test_publish_release.py
           swiftc_path="$(xcrun --find swiftc)"
+          "$swiftc_path" -typecheck submodules/MellowsgramPlugins/Sources/PluginPackage.swift
           for source in \
             submodules/Display/Source/ReservedArea.swift \
             submodules/Display/Source/WindowContent.swift \
@@ -113,6 +114,7 @@ jobs:
             submodules/MellowsgramPlugins/Sources/PluginPackage.swift \
             submodules/MellowsgramPlugins/Sources/PluginManager.swift \
             submodules/MellowsgramPlugins/Sources/PluginRuntime.swift \
+            submodules/SettingsUI/Sources/MellowsgramPluginItems.swift \
             submodules/SettingsUI/Sources/MellowsgramPluginsController.swift \
             submodules/TelegramCore/Sources/Network/NetworkRequestGate.swift \
             submodules/TelegramUI/Sources/OpenChatMessage.swift \
