@@ -104,7 +104,8 @@ jobs:
           python3 -m unittest discover -s server/tests
           python3 -m unittest discover -s ci/tests -p test_publish_release.py
           swiftc_path="$(xcrun --find swiftc)"
-          "$swiftc_path" -typecheck submodules/MellowsgramPlugins/Sources/PluginPackage.swift
+          ios_sdk_path="$(xcrun --sdk iphoneos --show-sdk-path)"
+          "$swiftc_path" -target arm64-apple-ios15.0 -sdk "$ios_sdk_path" -typecheck submodules/MellowsgramPlugins/Sources/PluginPackage.swift
           for source in \
             submodules/Display/Source/ReservedArea.swift \
             submodules/Display/Source/WindowContent.swift \
