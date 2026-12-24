@@ -1298,7 +1298,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 MellowsgramPluginManager.shared.intercept(direction: direction == .request ? .request : .response, method: method, data: data, completion: completion)
             }
             self.mellowsgramPluginAccountsDisposable.set((sharedContext.activeAccountContexts |> deliverOnMainQueue).start(next: { _, contexts, _ in
-                let active = contexts.map { _, accountContext in
+                let active = contexts.map { _, accountContext, _ in
                     let account = accountContext.account
                     let messageEvents = account.postbox.mellowsgramPluginMessageEvents
                     |> map { event -> MellowsgramPluginMessageSnapshot in
