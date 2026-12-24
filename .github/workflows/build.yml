@@ -77,6 +77,18 @@ jobs:
             --bundle-id com.mellowsgram.ios \
             --url-scheme mellowsgram
 
+      - name: Prepare Bazel disk cache
+        shell: bash
+        run: mkdir -p build-input/bazel-disk-cache
+
+      - name: Restore Bazel disk cache
+        uses: actions/cache@v4
+        with:
+          path: build-input/bazel-disk-cache
+          key: bazel-${{ runner.os }}-${{ runner.arch }}-device-xcode27-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelrc', 'versions.json', 'build-system/Make/Make.py', 'Telegram/BUILD', 'submodules/TelegramApi/swift_scheme.tl') }}
+          restore-keys: |
+            bazel-${{ runner.os }}-${{ runner.arch }}-device-xcode27-
+
       - name: Reclaim device runner disk space
         shell: bash
         run: |
@@ -164,6 +176,7 @@ jobs:
           set -euo pipefail
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
+            --cacheDir build-input/bazel-disk-cache \
             build \
             --configurationPath build-input/mellowsgram-configuration.json \
             --xcodeManagedCodesigning \

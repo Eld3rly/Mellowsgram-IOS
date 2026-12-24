@@ -72,7 +72,7 @@ public final class MellowsgramPluginSafetyCoordinator {
         if let latestReport {
             if !hadState {
                 self.state.lastCrashReportReceivedAt = latestReport.receivedAt
-            } else if hasEnabledPlugins,
+            } else if hasEnabledPlugins, !self.state.safeModeEnabled,
                       self.state.lastCrashReportReceivedAt.map({ latestReport.receivedAt > $0 }) ?? true {
                 self.enterCrashSafeModeLocked(suspectedPluginId: nil, incidentId: latestReport.id, date: latestReport.receivedAt)
             }
