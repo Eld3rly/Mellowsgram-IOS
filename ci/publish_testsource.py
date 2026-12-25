@@ -23,6 +23,12 @@ BUNDLE_ID = "com.mellowsgram.ios"
 MAX_VERSIONS = 1
 
 
+def version_key(version: str) -> tuple[int, int, int]:
+    if not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version):
+        raise ValueError("IPA version must contain three numeric components")
+    return tuple(map(int, version.split(".")))
+
+
 def publish(staged_ipa: Path, run_id: str, commit: str) -> Path:
     staged_ipa = staged_ipa.resolve(strict=True)
     if staged_ipa.parent != (ROOT / "staging").resolve():
@@ -45,8 +51,21 @@ def publish(staged_ipa: Path, run_id: str, commit: str) -> Path:
 
     version = str(info["CFBundleShortVersionString"])
     build = str(info["CFBundleVersion"])
-    if not re.fullmatch(r"[A-Za-z0-9._-]+", version) or not re.fullmatch(r"[0-9]+", build):
+    version_parts = version_key(version)
+    if not re.fullmatch(r"[0-9]+", build):
         raise ValueError("invalid IPA version")
+
+    source_path = ROOT / "source.json"
+    if source_path.exists():
+        source = json.loads(source_path.read_text(encoding="utf-8"))
+        app = next((value for value in source.get("apps", []) if value.get("bundleIdentifier") == BUNDLE_ID), None)
+        for previous in (app or {}).get("versions", []):
+            previous_version = version_key(previous["version"])
+            previous_build = int(previous["buildVersion"])
+            if version_parts < previous_version or int(build) < previous_build:
+                raise ValueError("refusing to publish an older test version or build")
+            if version_parts == previous_version and int(build) != previous_build:
+                raise ValueError("a new test build requires a higher marketing version for SideStore")
 
     filename = f"Mellowsgram-{version}-{build}.ipa"
     destination = ROOT / "ipa" / filename
@@ -69,7 +88,6 @@ def publish(staged_ipa: Path, run_id: str, commit: str) -> Path:
         "minOSVersion": str(info["MinimumOSVersion"]),
     }
 
-    source_path = ROOT / "source.json"
     if source_path.exists():
         source = json.loads(source_path.read_text(encoding="utf-8"))
     else:
