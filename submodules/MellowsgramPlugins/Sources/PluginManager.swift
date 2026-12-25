@@ -355,22 +355,30 @@ public final class MellowsgramPluginManager {
         let ids = Set(active.map(\.id))
         self.lock.lock()
         let removed = self.accounts.keys.filter { !ids.contains($0) }
-        let old = removed.compactMap { self.accounts.removeValue(forKey: $0) }
+        var old = removed.compactMap { self.accounts.removeValue(forKey: $0) }
+        var connectionsToStart: [MellowsgramPluginAccount] = []
         for account in active {
             if let connection = self.accounts[account.id], connection.sourceIdentity === account.sourceIdentity {
                 connection.sendText = account.sendText
                 continue
             }
             if let previous = self.accounts.removeValue(forKey: account.id) {
-                previous.disposable.dispose()
+                old.append(previous)
             }
+            connectionsToStart.append(account)
+        }
+        self.lock.unlock()
+        // Starting or disposing a signal can synchronously call back into the
+        // manager. Never do either while holding the non-recursive lock.
+        for connection in old { connection.disposable.dispose() }
+        for account in connectionsToStart {
             let disposable = account.messageEvents.start(next: { [weak self] event in
                 self?.deliverMessage(accountId: account.id, event: event)
             })
+            self.lock.lock()
             self.accounts[account.id] = AccountConnection(sourceIdentity: account.sourceIdentity, sendText: account.sendText, disposable: disposable)
+            self.lock.unlock()
         }
-        self.lock.unlock()
-        for connection in old { connection.disposable.dispose() }
     }
 
     public func menuItems() -> [MellowsgramPluginMenuItem] {
@@ -451,8 +459,9 @@ public final class MellowsgramPluginManager {
         guard data.count <= 64 * 1024 else { completion(data); return }
         guard !self.safetyCoordinator.current.safeModeEnabled else { completion(data); return }
         self.lock.lock()
-        let active = self.runtimes.values.filter { $0.hasPermission(.mtprotoIntercept) }.sorted { $0.package.manifest.id < $1.package.manifest.id }
+        let runtimes = Array(self.runtimes.values)
         self.lock.unlock()
+        let active = runtimes.filter { $0.hasPermission(.mtprotoIntercept) }.sorted { $0.package.manifest.id < $1.package.manifest.id }
         func next(_ index: Int, _ current: Data) {
             guard index < active.count else { completion(current); return }
             let runtime = active[index]
@@ -542,8 +551,9 @@ public final class MellowsgramPluginManager {
 
     private func deliverMessage(accountId: Int64, event: MellowsgramPluginMessageSnapshot) {
         self.lock.lock()
-        let active = self.runtimes.values.filter { $0.hasPermission(.messagesRead) }
+        let runtimes = Array(self.runtimes.values)
         self.lock.unlock()
+        let active = runtimes.filter { $0.hasPermission(.messagesRead) }
         let payload: [String: Any] = [
             "accountId": String(accountId),
             "peerId": String(event.peerId),
