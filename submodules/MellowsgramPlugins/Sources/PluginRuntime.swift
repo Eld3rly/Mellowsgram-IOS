@@ -191,7 +191,8 @@ final class MellowsgramPluginRuntime {
               let phase = MellowsgramPluginHookPhase(rawValue: rawPhase) else { return nil }
         if className.hasPrefix("TelegramUI.") {
             guard self.hasPermission(.nativeFullAccess),
-                  self.manager?.isGeneratedSwiftHook(className: className, selector: selector) == true else { return nil }
+                  let descriptor = self.manager?.swiftHookDescriptor(className: className, selector: selector),
+                  phase != .replace || descriptor.canReplaceResult else { return nil }
         }
         let token = self.manager?.registerHook(pluginId: self.package.manifest.id, className: className, selector: selector, phase: phase) { [weak self] context in
             guard let self, self.isActive else { return .unchanged }

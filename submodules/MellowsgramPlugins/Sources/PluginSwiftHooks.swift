@@ -122,16 +122,21 @@ public struct MellowsgramPluginHookDescriptor {
     public let selector: String
     public let arguments: [String]
     public let result: String
+    public let mutableArguments: [Bool]
+    public let canReplaceResult: Bool
 
-    public init(className: String, selector: String, arguments: [String], result: String) {
+    public init(className: String, selector: String, arguments: [String], result: String, mutableArguments: [Bool] = [], canReplaceResult: Bool = true) {
         self.className = className
         self.selector = selector
         self.arguments = arguments
         self.result = result
+        self.mutableArguments = mutableArguments
+        self.canReplaceResult = canReplaceResult
     }
 
     public var json: [String: Any] {
-        ["className": self.className, "selector": self.selector, "arguments": self.arguments, "result": self.result]
+        ["className": self.className, "selector": self.selector, "arguments": self.arguments, "result": self.result,
+         "mutableArguments": self.mutableArguments, "canReplaceResult": self.canReplaceResult]
     }
 }
 

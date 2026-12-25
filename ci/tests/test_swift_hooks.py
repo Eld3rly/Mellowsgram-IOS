@@ -13,7 +13,8 @@ final class Fixture {
     func calculate(_ value: Int) -> Int { value * 2 }
     static func label(_ value: String?) -> String { value ?? "empty" }
     func record(_ value: String) { recorded = value }
-    func unsupported(_ value: inout Int) { value += 1 }
+    func increment(_ value: inout Int) { value += 1 }
+    func callback(_ action: @escaping () -> Void) { action() }
     func concurrent() async -> Int { 1 }
     func throwing() throws -> String { "ok" }
     func generic<T>(_ value: T) -> T { value }
@@ -67,6 +68,29 @@ precondition(Fixture.label(nil) == "empty")
 precondition(Fixture.label("ok") == "ok")
 fixture.record("saved")
 precondition(fixture.recorded == "saved")
+let increment = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("increment__") }!.selector
+_ = registry.register(pluginId: "a", className: owner, selector: increment, phase: .before) { _ in .arguments([.number(10)]) }
+_ = registry.register(pluginId: "a", className: owner, selector: increment, phase: .after) { context in
+    precondition(context.arguments == [.number(11)])
+    return .unchanged
+}
+var number = 1
+fixture.increment(&number)
+precondition(number == 11)
+let generic = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("generic__") }!
+precondition(!generic.canReplaceResult && generic.mutableArguments == [false])
+_ = registry.register(pluginId: "a", className: owner, selector: generic.selector, phase: .after) { context in
+    precondition(context.arguments == [.null] && context.result == .null)
+    return .unchanged
+}
+var called = false
+let callback = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("callback__") }!.selector
+_ = registry.register(pluginId: "a", className: owner, selector: callback, phase: .before) { context in
+    precondition(context.arguments == [.null])
+    return .unchanged
+}
+fixture.callback { called = true }
+precondition(called && fixture.generic("value") == "value")
 registry.setExperimentalSwiftHooksEnabled(false)
 """
 
@@ -85,10 +109,10 @@ def main():
         subprocess.run([tool, str(sources), str(catalog), str(report)], check=True)
         generated = fixture.read_text()
         assert "__mellowsgramOriginal_" in generated
-        assert "func unsupported(_ value: inout Int)" in generated
+        assert "defer { value = __mgArg0 }" in generated
         entries = catalog.read_text()
         assert re.search(r'calculate__[0-9a-f]+', entries)
-        assert not re.search(r'(unsupported|generic)__', entries)
+        assert re.search(r'generic__[0-9a-f]+', entries)
         # Compile and exercise the real runtime together with generated wrappers.
         fixture.write_text(generated.replace("import MellowsgramPlugins\n", "", 1))
         catalog.write_text(entries.replace("import MellowsgramPlugins\n", "", 1))

@@ -296,10 +296,10 @@ public final class MellowsgramPluginManager {
         return filtered.dropFirst(max(0, offset)).prefix(max(0, min(limit, 200))).map(\.json)
     }
 
-    func isGeneratedSwiftHook(className: String, selector: String) -> Bool {
+    func swiftHookDescriptor(className: String, selector: String) -> MellowsgramPluginHookDescriptor? {
         self.lock.lock()
         defer { self.lock.unlock() }
-        return self.swiftHookCatalog.contains { $0.className == className && $0.selector == selector }
+        return self.swiftHookCatalog.first { $0.className == className && $0.selector == selector }
     }
 
     /// Providers run on the main queue. The owner is identified without

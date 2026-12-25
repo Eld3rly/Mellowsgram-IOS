@@ -16,6 +16,8 @@ private struct Descriptor {
     let selector: String
     let arguments: [String]
     let result: String
+    let mutableArguments: [Bool]
+    let canReplaceResult: Bool
 }
 
 private func stableHash(_ text: String) -> String {
@@ -60,10 +62,7 @@ private func supportedType(_ source: String) -> Bool {
 }
 
 private func quoted(_ value: String) -> String {
-    // JSON string literals are also Swift string literals for these identifiers.
-    let data = try! JSONSerialization.data(withJSONObject: [value])
-    let array = String(decoding: data, as: UTF8.self)
-    return String(array.dropFirst().dropLast())
+    return String(reflecting: value)
 }
 
 private func ownerName(_ node: FunctionDeclSyntax) -> String? {
@@ -100,14 +99,14 @@ private final class Instrumenter: SyntaxVisitor {
         defer { skipped += 1 }
         guard node.parent?.is(MemberBlockItemSyntax.self) == true,
               let owner = ownerName(node), let body = node.body,
-              node.attributes.isEmpty, node.genericParameterClause == nil,
-              node.genericWhereClause == nil,
+              node.attributes.isEmpty,
               identifier(node.name.text), node.name.text.count < 90 else { return .skipChildren }
         let effects = node.signature.effectSpecifiers
         let asyncSpecifier = effects?.asyncSpecifier?.text
         let throwsSpecifier = effects?.throwsClause?.throwsSpecifier.text
         guard asyncSpecifier == nil || asyncSpecifier == "async",
-              throwsSpecifier == nil || throwsSpecifier == "throws" else { return .skipChildren }
+              throwsSpecifier == nil || throwsSpecifier == "throws",
+              !node.trimmedDescription.contains("each ") else { return .skipChildren }
         let modifiers = node.modifiers.map { $0.name.text }
         let allowed: Set<String> = ["public", "internal", "private", "fileprivate", "package", "static", "final"]
         guard modifiers.allSatisfy({ allowed.contains($0) }) else { return .skipChildren }
@@ -119,107 +118,112 @@ private final class Instrumenter: SyntaxVisitor {
         var locals: [String] = []
         var labels: [String] = []
         var types: [String] = []
+        var inouts: [Bool] = []
+        var mutable: [Bool] = []
         for parameter in parameters {
             let local = (parameter.secondName ?? parameter.firstName).trimmedDescription
             let label = parameter.firstName.trimmedDescription
-            let type = parameter.type.trimmedDescription
+            var type = parameter.type.trimmedDescription
             let declaration = parameter.trimmedDescription.components(separatedBy: "=")[0]
-            guard identifier(local), (label == "_" || identifier(label)), supportedType(type),
-                  !declaration.contains("@"), !declaration.contains("..."),
-                  !declaration.contains("inout"), !declaration.contains("isolated"),
-                  !declaration.contains("borrowing"), !declaration.contains("consuming") else { return .skipChildren }
+            let modifiers = parameter.modifiers.map { $0.name.text }
+            let inoutParameter = type.hasPrefix("inout ") || modifiers.contains("inout")
+            if type.hasPrefix("inout ") { type = String(type.dropFirst(6)) }
+            let safeAttributes = declaration.replacingOccurrences(of: "@escaping", with: "").replacingOccurrences(of: "@Sendable", with: "")
+            guard identifier(local), (label == "_" || identifier(label)), parameter.ellipsis == nil,
+                  !safeAttributes.contains("@"), !declaration.contains("isolated"),
+                  !declaration.contains("borrowing"), !declaration.contains("consuming"),
+                  modifiers.allSatisfy({ $0 == "inout" }) else { return .skipChildren }
             locals.append(local)
             labels.append(label)
             types.append(type)
+            inouts.append(inoutParameter)
+            mutable.append(supportedType(type))
         }
         let result = node.signature.returnClause?.type.trimmedDescription ?? "Void"
+        guard result != "Never", !result.contains("some ") else { return .skipChildren }
         let isVoid = result == "Void" || result == "()"
-        guard isVoid || supportedType(result) else { return .skipChildren }
-        let signature = "\(path)|\(owner)|\(modifiers.contains("static"))|\(node.name.text)|\(zip(labels, types).map { label, type in label + ":" + type }.joined(separator: ","))|\(result)"
+        let canReplaceResult = isVoid || supportedType(result)
+        let generic = node.genericParameterClause?.trimmedDescription ?? ""
+        let whereClause = node.genericWhereClause?.trimmedDescription ?? ""
+        let parametersKey = parameters.indices.map { labels[$0] + ":" + (inouts[$0] ? "inout " : "") + types[$0] }.joined(separator: ",")
+        let signature = "\(path)|\(owner)|\(modifiers.contains("static"))|\(node.name.text)\(generic)|\(parametersKey)|\(result)|\(whereClause)"
         let hash = stableHash(signature)
         let name = node.name.text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{60}"))
         let selector = "\(name)__\(hash)"
         let helper = "__mellowsgramOriginal_\(hash)"
         func call(_ arguments: [String]) -> String {
-            let args = zip(labels, arguments).map { label, value in
-                label == "_" ? value : "\(label): \(value)"
+            let args = parameters.indices.map { index in
+                let value = (inouts[index] ? "&" : "") + arguments[index]
+                return labels[index] == "_" ? value : "\(labels[index]): \(value)"
             }.joined(separator: ", ")
             return "self.\(helper)(\(args))"
         }
-        let encoded = locals.map { "\($0).pluginValue" }.joined(separator: ", ")
-        let decoded = parameters.indices.map { "__mgArg\($0)" }
-        let guards = types.enumerated().map { index, type in
-            "let \(decoded[index]) = (\(type)).fromPluginValue(__mgArgs[\(index)])"
-        }.joined(separator: ", ")
-        let check = parameters.isEmpty ? "" : "guard __mgArgs.count == \(parameters.count), \(guards) else { return \(call(locals)) }\n            "
-        let invoke = isVoid ? "invokeVoid" : "invoke"
-        var wrapper = """
-        {
-            guard MellowsgramPluginHookRegistry.shared.hasHooks(className: \(quoted(owner)), selector: \(quoted(selector))) else {
-                return \(call(locals))
-            }
-            return MellowsgramPluginSwiftHooks.\(invoke)(
-                className: \(quoted(owner)), selector: \(quoted(selector)), arguments: [\(encoded)]
-            ) { __mgArgs in
-                \(check)return \(call(decoded))
-            }
-        }
-
-        private \(modifiers.contains("static") ? "static " : "")func \(helper)\(node.signature.trimmedDescription) \(bodyText)
-        """
-        if effects != nil {
-            let prefix = (throwsSpecifier != nil ? "try " : "") + (asyncSpecifier != nil ? "await " : "")
-            let fallback = prefix + call(locals)
-            let actual = prefix + call(decoded)
-            let decode = parameters.isEmpty ? "" : """
-            guard __mgArgs.count == \(parameters.count), \(guards) else {
-                return \(fallback)
-            }
+        let encoded = parameters.indices.map { mutable[$0] ? "\(locals[$0]).pluginValue" : ".null" }.joined(separator: ", ")
+        let names = parameters.indices.map { mutable[$0] ? "__mgArg\($0)" : locals[$0] }
+        let afterArgs = parameters.indices.map { mutable[$0] ? "\(names[$0]).pluginValue" : ".null" }.joined(separator: ", ")
+        let prefix = (throwsSpecifier != nil ? "try " : "") + (asyncSpecifier != nil ? "await " : "")
+        var decode = ""
+        for index in parameters.indices where mutable[index] {
+            let name = names[index]
+            let local = locals[index]
+            decode += """
+                var \(name): \(types[index]) = \(local)
+                if __mgState.arguments.indices.contains(\(index)), let __mgDecoded = (\(types[index])).fromPluginValue(__mgState.arguments[\(index)]) {
+                    \(name) = __mgDecoded
+                }
             """
-            let replacement: String
-            let finish: String
-            if isVoid {
-                replacement = """
+            decode += "\n"
+            if inouts[index] { decode += "    defer { \(local) = \(name) }\n" }
+        }
+        let finishArguments = ", arguments: [\(afterArgs)]"
+        let replacement: String
+        let finish: String
+        if isVoid {
+            replacement = """
                 if case .null? = __mgState.replacement {
-                    _ = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: .null)
+                    _ = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: .null\(finishArguments))
                     return
                 }
-                """
-                finish = """
-                \(actual)
-                _ = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: .null)
-                """
-            } else {
-                replacement = """
+            """
+            finish = """
+                \(prefix)\(call(names))
+                _ = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: .null\(finishArguments))
+            """
+        } else if canReplaceResult {
+            replacement = """
                 if let __mgReplacement = __mgState.replacement, let __mgValue = (\(result)).fromPluginValue(__mgReplacement) {
-                    let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue)
+                    let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue\(finishArguments))
                     return (\(result)).fromPluginValue(__mgFinal) ?? __mgValue
                 }
-                """
-                finish = """
-                let __mgValue = \(actual)
-                let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue)
+            """
+            finish = """
+                let __mgValue: \(result) = \(prefix)\(call(names))
+                let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue\(finishArguments))
                 return (\(result)).fromPluginValue(__mgFinal) ?? __mgValue
-                """
-            }
-            let stateArguments = parameters.isEmpty ? "" : "let __mgArgs = __mgState.arguments"
-            wrapper = """
-            {
-                guard MellowsgramPluginHookRegistry.shared.hasHooks(className: \(quoted(owner)), selector: \(quoted(selector))) else {
-                    return \(fallback)
-                }
-                let __mgState = MellowsgramPluginHookRegistry.shared.begin(className: \(quoted(owner)), selector: \(quoted(selector)), arguments: [\(encoded)])
-                \(stateArguments)
-                \(decode)
-                \(replacement)
-                \(finish)
-            }
-
-            private \(modifiers.contains("static") ? "static " : "")func \(helper)\(node.signature.trimmedDescription) \(bodyText)
+            """
+        } else {
+            replacement = ""
+            finish = """
+                let __mgValue: \(result) = \(prefix)\(call(names))
+                _ = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: .null\(finishArguments))
+                return __mgValue
             """
         }
+        let wrapper = """
+        {
+            guard MellowsgramPluginHookRegistry.shared.hasHooks(className: \(quoted(owner)), selector: \(quoted(selector))) else {
+                return \(prefix)\(call(locals))
+            }
+            let __mgState = MellowsgramPluginHookRegistry.shared.begin(className: \(quoted(owner)), selector: \(quoted(selector)), arguments: [\(encoded)])
+            \(decode)
+            \(replacement)
+            \(finish)
+        }
+
+        private \(modifiers.contains("static") ? "static " : "")func \(helper)\(generic)\(node.signature.trimmedDescription) \(whereClause) \(bodyText)
+        """
         edits.append(Edit(start: body.positionAfterSkippingLeadingTrivia.utf8Offset, end: body.endPositionBeforeTrailingTrivia.utf8Offset, text: wrapper))
-        descriptors.append(Descriptor(className: owner, selector: selector, arguments: types, result: result))
+        descriptors.append(Descriptor(className: owner, selector: selector, arguments: types, result: result, mutableArguments: mutable, canReplaceResult: canReplaceResult))
         skipped -= 1
         return .skipChildren
     }
@@ -246,7 +250,8 @@ private func writeCatalog(_ entries: [Descriptor], to url: URL) throws {
         output += "    private static func part\(start)() -> [MellowsgramPluginHookDescriptor] {\n        [\n"
         for entry in sorted[start..<min(start + 100, sorted.count)] {
             let args = entry.arguments.map(quoted).joined(separator: ", ")
-            output += "            .init(className: \(quoted(entry.className)), selector: \(quoted(entry.selector)), arguments: [\(args)], result: \(quoted(entry.result))),\n"
+            let mutable = entry.mutableArguments.map { $0 ? "true" : "false" }.joined(separator: ", ")
+            output += "            .init(className: \(quoted(entry.className)), selector: \(quoted(entry.selector)), arguments: [\(args)], result: \(quoted(entry.result)), mutableArguments: [\(mutable)], canReplaceResult: \(entry.canReplaceResult)),\n"
         }
         output += "        ]\n    }\n"
     }

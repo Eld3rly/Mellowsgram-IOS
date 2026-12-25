@@ -200,10 +200,10 @@ public final class MellowsgramPluginHookRegistry {
         return Invocation(arguments: current, replacement: replacement, hooks: matching, className: className, selector: selector)
     }
 
-    public func finish(_ invocation: Invocation, result: MellowsgramPluginNativeValue) -> MellowsgramPluginNativeValue {
+    public func finish(_ invocation: Invocation, result: MellowsgramPluginNativeValue, arguments: [MellowsgramPluginNativeValue]? = nil) -> MellowsgramPluginNativeValue {
         var current = result
         for hook in invocation.hooks where hook.phase == .after {
-            if case let .result(value) = self.run(hook, arguments: invocation.arguments, result: current) {
+            if case let .result(value) = self.run(hook, arguments: arguments ?? invocation.arguments, result: current) {
                 current = value
             }
         }
