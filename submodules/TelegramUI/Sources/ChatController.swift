@@ -7781,7 +7781,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             snapshot["accountId"] = .string(String(self.context.account.peerId.toInt64()))
         case "profile":
             guard let peer = self.presentationInterfaceState.renderedPeer?.peer else { return nil }
-            snapshot["title"] = .string(peer.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder))
+            snapshot["title"] = .string(EnginePeer(peer).displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder))
         case "message":
             guard let id = options["id"].flatMap(Int32.init),
                   let namespace = options["namespace"].flatMap(Int32.init) else { return nil }
