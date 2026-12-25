@@ -108,7 +108,7 @@ private final class Instrumenter: SyntaxVisitor {
               throwsSpecifier == nil || throwsSpecifier == "throws",
               !node.trimmedDescription.contains("each ") else { return .skipChildren }
         let modifiers = node.modifiers.map { $0.name.text }
-        let allowed: Set<String> = ["public", "internal", "private", "fileprivate", "package", "static", "final"]
+        let allowed: Set<String> = ["public", "internal", "private", "fileprivate", "package", "static", "final", "override"]
         guard modifiers.allSatisfy({ allowed.contains($0) }) else { return .skipChildren }
         let bodyText = body.trimmedDescription
         guard !["#function", "#line", "#column", "#file", "#sourceLocation"].contains(where: { bodyText.contains($0) }) else {

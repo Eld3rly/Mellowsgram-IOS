@@ -8,7 +8,10 @@ import tempfile
 
 
 FIXTURE = """
-final class Fixture {
+class Base {
+    func value(_ input: Int) -> Int { input }
+}
+final class Fixture: Base {
     var recorded = ""
     func calculate(_ value: Int) -> Int { value * 2 }
     static func label(_ value: String?) -> String { value ?? "empty" }
@@ -18,6 +21,7 @@ final class Fixture {
     func concurrent() async -> Int { 1 }
     func throwing() throws -> String { "ok" }
     func generic<T>(_ value: T) -> T { value }
+    override func value(_ input: Int) -> Int { super.value(input) + 1 }
 }
 """
 
@@ -91,6 +95,9 @@ _ = registry.register(pluginId: "a", className: owner, selector: callback, phase
 }
 fixture.callback { called = true }
 precondition(called && fixture.generic("value") == "value")
+let overrideSelector = MellowsgramGeneratedHookCatalog.entries.first { $0.className == owner && $0.selector.hasPrefix("value__") }!.selector
+_ = registry.register(pluginId: "a", className: owner, selector: overrideSelector, phase: .after) { _ in .result(.number(99)) }
+precondition(fixture.value(1) == 99)
 registry.setExperimentalSwiftHooksEnabled(false)
 """
 
