@@ -95,14 +95,16 @@ private final class MellowsgramPluginControllerArguments {
     let showInfo: (String) -> Void
     let toggle: (String, Bool) -> Void
     let toggleSafeMode: (Bool) -> Void
+    let toggleSwiftHooks: (Bool) -> Void
     let pickerDelegate: MellowsgramPluginPickerDelegate
 
-    init(importFile: @escaping () -> Void, openSettings: @escaping (String) -> Void, showInfo: @escaping (String) -> Void, toggle: @escaping (String, Bool) -> Void, toggleSafeMode: @escaping (Bool) -> Void, pickerDelegate: MellowsgramPluginPickerDelegate) {
+    init(importFile: @escaping () -> Void, openSettings: @escaping (String) -> Void, showInfo: @escaping (String) -> Void, toggle: @escaping (String, Bool) -> Void, toggleSafeMode: @escaping (Bool) -> Void, toggleSwiftHooks: @escaping (Bool) -> Void, pickerDelegate: MellowsgramPluginPickerDelegate) {
         self.importFile = importFile
         self.openSettings = openSettings
         self.showInfo = showInfo
         self.toggle = toggle
         self.toggleSafeMode = toggleSafeMode
+        self.toggleSwiftHooks = toggleSwiftHooks
         self.pickerDelegate = pickerDelegate
     }
 }
@@ -180,13 +182,14 @@ private func mellowsgramPluginSettingsController(context: AccountContext, plugin
 
 private enum MellowsgramPluginEntry: ItemListNodeEntry {
     case safeMode(enabled: Bool)
+    case swiftHooks(enabled: Bool)
     case importFile
     case warning
     case plugin(index: Int32, id: String, name: String, detail: String, enabled: Bool, hasSettings: Bool)
 
     var section: ItemListSectionId {
         switch self {
-        case .safeMode, .importFile, .warning: return 0
+        case .safeMode, .swiftHooks, .importFile, .warning: return 0
         case .plugin: return 1
         }
     }
@@ -194,8 +197,9 @@ private enum MellowsgramPluginEntry: ItemListNodeEntry {
     var stableId: Int32 {
         switch self {
         case .safeMode: return 0
-        case .importFile: return 1
-        case .warning: return 2
+        case .swiftHooks: return 1
+        case .importFile: return 2
+        case .warning: return 3
         case let .plugin(index, _, _, _, _, _): return 100 + index
         }
     }
@@ -210,6 +214,8 @@ private enum MellowsgramPluginEntry: ItemListNodeEntry {
         switch self {
         case let .safeMode(enabled):
             return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: pluginText("Safe Mode", "Safe Mode", languageCode: languageCode), value: enabled, sectionId: self.section, style: .blocks, updated: arguments.toggleSafeMode)
+        case let .swiftHooks(enabled):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: pluginText("Experimental Swift hooks", "Экспериментальные Swift-хуки", languageCode: languageCode), value: enabled, sectionId: self.section, style: .blocks, updated: arguments.toggleSwiftHooks)
         case .importFile:
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: pluginText("Import .plugin file", "Импортировать .plugin файл", languageCode: languageCode), label: "", sectionId: self.section, style: .blocks, disclosureStyle: .arrow, action: arguments.importFile)
         case .warning:
@@ -297,13 +303,27 @@ public func mellowsgramPluginsController(context: AccountContext) -> ViewControl
         MellowsgramPluginManager.shared.setEnabled(enabled, id: id)
     }, toggleSafeMode: { enabled in
         MellowsgramPluginManager.shared.setSafeMode(enabled)
+    }, toggleSwiftHooks: { enabled in
+        guard enabled, let controller = weakController else {
+            MellowsgramPluginManager.shared.setExperimentalSwiftHooksEnabled(false)
+            return
+        }
+        let languageCode = context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
+        let alert = UIAlertController(title: pluginText("Experimental Swift hooks", "Экспериментальные Swift-хуки", languageCode: languageCode), message: pluginText("Hooks can change internal application behavior and may cause crashes. Enable only for trusted plugins.", "Хуки могут менять внутреннюю работу приложения и вызывать сбои. Включайте только для доверенных плагинов.", languageCode: languageCode), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: pluginText("Cancel", "Отмена", languageCode: languageCode), style: .cancel, handler: { _ in
+            MellowsgramPluginManager.shared.setExperimentalSwiftHooksEnabled(false)
+        }))
+        alert.addAction(UIAlertAction(title: pluginText("Enable", "Включить", languageCode: languageCode), style: .destructive, handler: { _ in
+            MellowsgramPluginManager.shared.setExperimentalSwiftHooksEnabled(true)
+        }))
+        controller.present(alert, animated: true)
     }, pickerDelegate: pickerDelegate)
 
     let signal = combineLatest(context.sharedContext.presentationData, MellowsgramPluginManager.shared.snapshots, MellowsgramPluginManager.shared.safety)
     |> deliverOnMainQueue
     |> map { presentationData, plugins, safety -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let languageCode = presentationData.strings.primaryComponent.languageCode
-        let entries: [MellowsgramPluginEntry] = [.safeMode(enabled: safety.safeModeEnabled), .importFile, .warning] + plugins.enumerated().map { index, plugin in
+        let entries: [MellowsgramPluginEntry] = [.safeMode(enabled: safety.safeModeEnabled), .swiftHooks(enabled: MellowsgramPluginManager.shared.experimentalSwiftHooksEnabled), .importFile, .warning] + plugins.enumerated().map { index, plugin in
             let status: String
             if safety.safeModeEnabled {
                 status = pluginText("Blocked by Safe Mode", "Заблокирован Safe Mode", languageCode: languageCode)

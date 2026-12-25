@@ -1,0 +1,28 @@
+/* mellowsgram-plugin
+{
+  "id": "example.swift-hooks",
+  "name": "Swift Hook Demo",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Logs hashtag navigation using a generated Swift hook.",
+  "permissions": ["hooks.methods", "native.fullAccess"]
+}
+*/
+
+// Enable full native access in the plugin's information screen and enable
+// Experimental Swift hooks in Plugins before using this example.
+const hooks = Mellowsgram.hooks.catalog({query: "ChatControllerImpl", limit: 200});
+const target = hooks.find(item => item.selector.startsWith("openHashtag__"));
+if (target) {
+  Mellowsgram.hooks.add({
+    className: target.className,
+    selector: target.selector,
+    phase: "before",
+    handler: ({args}) => {
+      Mellowsgram.log("Opening hashtag: " + args[0]);
+      return {args};
+    }
+  });
+} else {
+  Mellowsgram.log("Hashtag hook not available in this build");
+}

@@ -128,6 +128,7 @@ jobs:
             submodules/Postbox/Sources/MellowsgramPluginMessageEvent.swift \
             submodules/MellowsgramPlugins/Sources/PluginPackage.swift \
             submodules/MellowsgramPlugins/Sources/PluginNative.swift \
+            submodules/MellowsgramPlugins/Sources/PluginSwiftHooks.swift \
             submodules/MellowsgramPlugins/Sources/PluginSafety.swift \
             submodules/MellowsgramPlugins/Sources/PluginManager.swift \
             submodules/MellowsgramPlugins/Sources/PluginRuntime.swift \
@@ -166,6 +167,23 @@ jobs:
             echo "Parsing $source"
             "$swiftc_path" -frontend -parse -parse-as-library "$source"
           done
+
+      - name: Generate Swift hook adapters
+        shell: bash
+        run: |
+          set -euo pipefail
+          swiftc_path="$(xcrun --find swiftc)"
+          host_lib="$(dirname "$swiftc_path")/../lib/swift/host"
+          test -d "$host_lib/SwiftSyntax.swiftmodule"
+          tool="$RUNNER_TEMP/mellowsgram-swift-instrument"
+          "$swiftc_path" tools/swift-hooks/Instrument.swift \
+            -I "$host_lib" -L "$host_lib" -lSwiftSyntax -lSwiftParser \
+            -Xlinker -rpath -Xlinker "$host_lib" -o "$tool"
+          python3 ci/tests/test_swift_hooks.py "$tool" "$swiftc_path"
+          "$tool" submodules/TelegramUI/Sources \
+            submodules/TelegramUI/Sources/MellowsgramGeneratedHookCatalog.swift \
+            "$RUNNER_TEMP/mellowsgram-swift-hooks.json"
+          cat "$RUNNER_TEMP/mellowsgram-swift-hooks.json"
 
       - name: Set build number
         shell: bash

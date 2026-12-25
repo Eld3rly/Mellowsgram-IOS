@@ -26,7 +26,7 @@ Start with [the example plugin](../examples/hello.plugin). After installing it, 
 
 The supported setting types are `switch` (the default, with a boolean `defaultValue`), `slider` (numeric `min`, `max`, `step`, and `defaultValue`), and `button` (no value). At most 20 settings are accepted. Old plugins using only boolean settings still work. A button emits `settings.button` with `{key}`; a switch or slider emits `settings.changed` with `{key, value}`. `Mellowsgram.settings.get(key)` returns a boolean or number for value controls.
 
-Unknown permissions, malformed settings, and unsupported API versions cause installation to fail. API versions 1 and 2 are accepted; the v2 bridge adds hooks, native reflection, and UI requests. The runtime checks permissions before exposing each event or operation. Declaring a permission does not automatically grant an unrelated capability.
+Unknown permissions, malformed settings, and unsupported API versions cause installation to fail. API versions 1–3 are accepted. Version 3 adds the generated Swift hook catalog and scoped application objects. The runtime checks permissions before exposing each event or operation. Declaring a permission does not automatically grant an unrelated capability.
 
 | Permission | Capability | Dangerous |
 | --- | --- | --- |
@@ -117,16 +117,48 @@ This is Mellowsgram's own JavaScript format; Exteragram Python and AyuGram deskt
 Hooks run in deterministic `pluginId` order and are guarded against recursion. A plugin that throws or exceeds a callback deadline is disabled without taking down the app. A hook returns `{args}` from `before`, `{result}` from `after`, or `{result}` from `replace`:
 
 ```javascript
-const hook = Mellowsgram.hooks.add({
-  className: "ChatController",
-  selector: "sendMessage:",
-  phase: "before",
-  handler: ({args}) => ({args})
-});
-hook.remove();
+const entries = Mellowsgram.hooks.catalog({query: "ChatControllerImpl", limit: 100});
+const entry = entries.find(item => item.selector.startsWith("openHashtag__"));
+if (entry) {
+  const hook = Mellowsgram.hooks.add({
+    className: entry.className,
+    selector: entry.selector,
+    phase: "before",
+    handler: ({args}) => ({args})
+  });
+  // Call hook.remove() when the hook is no longer needed.
+}
 ```
 
-Native values are limited to `null`, booleans, finite numbers, strings, base64 byte objects, arrays, dictionaries, and opaque handles. The broker rejects raw pointers, variadic calls, and unregistered selectors. Objective-C classes can be inspected with `Mellowsgram.native.classes()` and `Mellowsgram.native.describe(className, selector)`. Stable pure-Swift points use the same registry through `MellowsgramHookRegistry.register(...)` in the app target.
+Generated Swift hooks require both the separately approved `native.fullAccess` permission and the **Experimental Swift hooks** switch in Plugins. The switch is off by default. Search the catalog with `hooks.catalog({query, offset, limit})`. Each entry contains `className`, `selector`, `arguments`, and `result`. Selectors include a stable signature hash. The catalog is generated from TelegramUI sources during the device CI build. Ordinary source indexing uses an empty catalog.
+
+The generator covers concrete member functions with supported value types, including async and throwing functions. It skips generic, variadic, `inout`, callback, actor-isolated, overriding, and unsupported native signatures. The original typed method is used when arguments or a replacement cannot be decoded. Hooks execute in plugin ID order and registration order within a plugin. A replacement must return `{result: value}`. An exception or an absent replacement leaves the original method available.
+
+Native values are limited to `null`, booleans, finite numbers, strings, base64 byte objects, arrays, dictionaries, and opaque handles. Integers outside JavaScript's safe range use decimal strings. The broker rejects raw pointers, variadic calls, and unregistered selectors. Objective-C classes can be inspected with `Mellowsgram.native.classes()` and `Mellowsgram.native.describe(className, selector)`. These operations do not make arbitrary Objective-C methods callable.
+
+### Application objects
+
+With full access, request a scoped handle for the currently visible chat, its peer profile, or a loaded message. Message access also requires `messages.read`. IDs in the request are strings.
+
+~~~javascript
+const chat = await Mellowsgram.objects.get("chat");
+try {
+  const snapshot = Mellowsgram.native.call(chat.handle, "snapshot", []);
+  Mellowsgram.log(JSON.stringify(snapshot));
+  Mellowsgram.native.call(chat.handle, "refresh", []);
+} finally {
+  Mellowsgram.native.release(chat.handle);
+}
+
+const message = await Mellowsgram.objects.get("message", {id: "123", namespace: "0"});
+try {
+  Mellowsgram.log(JSON.stringify(Mellowsgram.native.call(message.handle, "snapshot", [])));
+} finally {
+  Mellowsgram.native.release(message.handle);
+}
+~~~
+
+`profile` supports `snapshot`. `chat` and `message` also support `refresh`, which schedules a UI redraw on the main queue. Snapshots are immutable and reflect the state at acquisition. A new handle obtains a fresh snapshot. Handles belong to the requesting plugin and expire on disable; release them when finished. Message lookup is limited to the currently loaded chat history.
 
 Dialogs and forms are declarative and return promises. All presentation happens on the main thread and is cancelled when a plugin is disabled:
 

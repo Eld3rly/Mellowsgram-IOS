@@ -143,7 +143,7 @@ public struct MellowsgramPluginPackage {
         guard let manifest = try? JSONDecoder().decode(MellowsgramPluginManifest.self, from: Data(source[metadataRange].utf8)) else {
             throw MellowsgramPluginPackageError.invalidManifest
         }
-        guard manifest.apiVersion >= 1 && manifest.apiVersion <= 2 else { throw MellowsgramPluginPackageError.unsupportedVersion }
+        guard manifest.apiVersion >= 1 && manifest.apiVersion <= 3 else { throw MellowsgramPluginPackageError.unsupportedVersion }
         let validId = manifest.id.range(of: #"\A[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\z"#, options: .regularExpression) != nil
         guard validId, !manifest.id.contains(".."), !manifest.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               manifest.name.count <= 80, !manifest.version.isEmpty, manifest.version.count <= 40,

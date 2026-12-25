@@ -1,0 +1,291 @@
+import Foundation
+import SwiftParser
+import SwiftSyntax
+
+// This tool runs on the macOS CI host before Bazel reads TelegramUI's sources.
+// It only rewrites concrete, statically typed member functions. Unknown syntax
+// is left untouched and counted in the report.
+private struct Edit {
+    let start: Int
+    let end: Int
+    let text: String
+}
+
+private struct Descriptor {
+    let className: String
+    let selector: String
+    let arguments: [String]
+    let result: String
+}
+
+private func stableHash(_ text: String) -> String {
+    var hash: UInt64 = 14_695_981_039_346_656_037
+    for byte in text.utf8 {
+        hash = (hash ^ UInt64(byte)) &* 1_099_511_628_211
+    }
+    return String(hash, radix: 16)
+}
+
+private func identifier(_ text: String) -> Bool {
+    let value = text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{60}"))
+    return value.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil && value != "_"
+}
+
+// Split only at a top-level dictionary separator.
+private func dictionaryParts(_ value: String) -> (String, String)? {
+    var depth = 0
+    for index in value.indices {
+        switch value[index] {
+        case "[": depth += 1
+        case "]": depth -= 1
+        case ":" where depth == 0:
+            return (String(value[..<index]), String(value[value.index(after: index)...]))
+        default: break
+        }
+    }
+    return nil
+}
+
+private func supportedType(_ source: String) -> Bool {
+    let type = source.filter { !$0.isWhitespace }
+    if type.hasSuffix("?") { return supportedType(String(type.dropLast())) }
+    if type.hasPrefix("["), type.hasSuffix("]") {
+        let inner = String(type.dropFirst().dropLast())
+        if let (key, value) = dictionaryParts(inner) {
+            return key == "String" && supportedType(value)
+        }
+        return supportedType(inner)
+    }
+    return ["String", "Bool", "Int", "Int32", "Int64", "UInt", "UInt32", "UInt64", "Double", "Float", "Data"].contains(type)
+}
+
+private func quoted(_ value: String) -> String {
+    // JSON string literals are also Swift string literals for these identifiers.
+    let data = try! JSONSerialization.data(withJSONObject: [value])
+    let array = String(decoding: data, as: UTF8.self)
+    return String(array.dropFirst().dropLast())
+}
+
+private func ownerName(_ node: FunctionDeclSyntax) -> String? {
+    var names: [String] = []
+    var parent = node.parent
+    while let current = parent {
+        if current.is(ActorDeclSyntax.self) || current.is(FunctionDeclSyntax.self) { return nil }
+        if let type = current.as(ClassDeclSyntax.self) { names.append(type.name.text) }
+        if let type = current.as(StructDeclSyntax.self) { names.append(type.name.text) }
+        if let type = current.as(EnumDeclSyntax.self) { names.append(type.name.text) }
+        if let type = current.as(ExtensionDeclSyntax.self) { names.append(type.extendedType.trimmedDescription) }
+        parent = current.parent
+    }
+    guard !names.isEmpty else { return nil }
+    let name = names.reversed().joined(separator: ".")
+    guard name.split(separator: ".").allSatisfy({ identifier(String($0)) }) else { return nil }
+    return "TelegramUI." + name
+}
+
+private final class Instrumenter: SyntaxVisitor {
+    let source: String
+    let path: String
+    var edits: [Edit] = []
+    var descriptors: [Descriptor] = []
+    var skipped = 0
+
+    init(source: String, path: String) {
+        self.source = source
+        self.path = path
+        super.init(viewMode: .sourceAccurate)
+    }
+
+    override func visit(_ node: FunctionDeclSyntax) -> SyntaxVisitorContinueKind {
+        defer { skipped += 1 }
+        guard node.parent?.is(MemberBlockItemSyntax.self) == true,
+              let owner = ownerName(node), let body = node.body,
+              node.attributes.isEmpty, node.genericParameterClause == nil,
+              node.genericWhereClause == nil,
+              identifier(node.name.text), node.name.text.count < 90 else { return .skipChildren }
+        let effects = node.signature.effectSpecifiers
+        let asyncSpecifier = effects?.asyncSpecifier?.text
+        let throwsSpecifier = effects?.throwsClause?.throwsSpecifier.text
+        guard asyncSpecifier == nil || asyncSpecifier == "async",
+              throwsSpecifier == nil || throwsSpecifier == "throws" else { return .skipChildren }
+        let modifiers = node.modifiers.map { $0.name.text }
+        let allowed: Set<String> = ["public", "internal", "private", "fileprivate", "package", "static", "final"]
+        guard modifiers.allSatisfy({ allowed.contains($0) }) else { return .skipChildren }
+        let bodyText = body.trimmedDescription
+        guard !["#function", "#line", "#column", "#file", "#sourceLocation"].contains(where: { bodyText.contains($0) }) else {
+            return .skipChildren
+        }
+        let parameters = Array(node.signature.parameterClause.parameters)
+        var locals: [String] = []
+        var labels: [String] = []
+        var types: [String] = []
+        for parameter in parameters {
+            let local = (parameter.secondName ?? parameter.firstName).trimmedDescription
+            let label = parameter.firstName.trimmedDescription
+            let type = parameter.type.trimmedDescription
+            let declaration = parameter.trimmedDescription.components(separatedBy: "=")[0]
+            guard identifier(local), (label == "_" || identifier(label)), supportedType(type),
+                  !declaration.contains("@"), !declaration.contains("..."),
+                  !declaration.contains("inout"), !declaration.contains("isolated"),
+                  !declaration.contains("borrowing"), !declaration.contains("consuming") else { return .skipChildren }
+            locals.append(local)
+            labels.append(label)
+            types.append(type)
+        }
+        let result = node.signature.returnClause?.type.trimmedDescription ?? "Void"
+        let isVoid = result == "Void" || result == "()"
+        guard isVoid || supportedType(result) else { return .skipChildren }
+        let signature = "\(path)|\(owner)|\(modifiers.contains("static"))|\(node.name.text)|\(zip(labels, types).map { label, type in label + ":" + type }.joined(separator: ","))|\(result)"
+        let hash = stableHash(signature)
+        let name = node.name.text.trimmingCharacters(in: CharacterSet(charactersIn: "\u{60}"))
+        let selector = "\(name)__\(hash)"
+        let helper = "__mellowsgramOriginal_\(hash)"
+        func call(_ arguments: [String]) -> String {
+            let args = zip(labels, arguments).map { label, value in
+                label == "_" ? value : "\(label): \(value)"
+            }.joined(separator: ", ")
+            return "self.\(helper)(\(args))"
+        }
+        let encoded = locals.map { "\($0).pluginValue" }.joined(separator: ", ")
+        let decoded = parameters.indices.map { "__mgArg\($0)" }
+        let guards = types.enumerated().map { index, type in
+            "let \(decoded[index]) = (\(type)).fromPluginValue(__mgArgs[\(index)])"
+        }.joined(separator: ", ")
+        let check = parameters.isEmpty ? "" : "guard __mgArgs.count == \(parameters.count), \(guards) else { return \(call(locals)) }\n            "
+        let invoke = isVoid ? "invokeVoid" : "invoke"
+        var wrapper = """
+        {
+            guard MellowsgramPluginHookRegistry.shared.hasHooks(className: \(quoted(owner)), selector: \(quoted(selector))) else {
+                return \(call(locals))
+            }
+            return MellowsgramPluginSwiftHooks.\(invoke)(
+                className: \(quoted(owner)), selector: \(quoted(selector)), arguments: [\(encoded)]
+            ) { __mgArgs in
+                \(check)return \(call(decoded))
+            }
+        }
+
+        private \(modifiers.contains("static") ? "static " : "")func \(helper)\(node.signature.trimmedDescription) \(bodyText)
+        """
+        if effects != nil {
+            let prefix = (throwsSpecifier != nil ? "try " : "") + (asyncSpecifier != nil ? "await " : "")
+            let fallback = prefix + call(locals)
+            let actual = prefix + call(decoded)
+            let decode = parameters.isEmpty ? "" : """
+            guard __mgArgs.count == \(parameters.count), \(guards) else {
+                return \(fallback)
+            }
+            """
+            let replacement: String
+            let finish: String
+            if isVoid {
+                replacement = """
+                if case .null? = __mgState.replacement {
+                    _ = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: .null)
+                    return
+                }
+                """
+                finish = """
+                \(actual)
+                _ = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: .null)
+                """
+            } else {
+                replacement = """
+                if let __mgReplacement = __mgState.replacement, let __mgValue = (\(result)).fromPluginValue(__mgReplacement) {
+                    let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue)
+                    return (\(result)).fromPluginValue(__mgFinal) ?? __mgValue
+                }
+                """
+                finish = """
+                let __mgValue = \(actual)
+                let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue)
+                return (\(result)).fromPluginValue(__mgFinal) ?? __mgValue
+                """
+            }
+            let stateArguments = parameters.isEmpty ? "" : "let __mgArgs = __mgState.arguments"
+            wrapper = """
+            {
+                guard MellowsgramPluginHookRegistry.shared.hasHooks(className: \(quoted(owner)), selector: \(quoted(selector))) else {
+                    return \(fallback)
+                }
+                let __mgState = MellowsgramPluginHookRegistry.shared.begin(className: \(quoted(owner)), selector: \(quoted(selector)), arguments: [\(encoded)])
+                \(stateArguments)
+                \(decode)
+                \(replacement)
+                \(finish)
+            }
+
+            private \(modifiers.contains("static") ? "static " : "")func \(helper)\(node.signature.trimmedDescription) \(bodyText)
+            """
+        }
+        edits.append(Edit(start: body.positionAfterSkippingLeadingTrivia.utf8Offset, end: body.endPositionBeforeTrailingTrivia.utf8Offset, text: wrapper))
+        descriptors.append(Descriptor(className: owner, selector: selector, arguments: types, result: result))
+        skipped -= 1
+        return .skipChildren
+    }
+
+    func rewritten() -> String {
+        var bytes = Array(source.utf8)
+        for edit in edits.sorted(by: { $0.start > $1.start }) {
+            bytes.replaceSubrange(edit.start..<edit.end, with: edit.text.utf8)
+        }
+        let output = String(decoding: bytes, as: UTF8.self)
+        if edits.isEmpty || source.contains("import MellowsgramPlugins") { return output }
+        return "import MellowsgramPlugins\n" + output
+    }
+}
+
+private func writeCatalog(_ entries: [Descriptor], to url: URL) throws {
+    let sorted = entries.sorted { ($0.className, $0.selector) < ($1.className, $1.selector) }
+    var output = "import MellowsgramPlugins\n\nenum MellowsgramGeneratedHookCatalog {\n"
+    output += "    static var entries: [MellowsgramPluginHookDescriptor] {\n        var result: [MellowsgramPluginHookDescriptor] = []\n"
+    let chunks = stride(from: 0, to: sorted.count, by: 100).map { $0 }
+    for start in chunks { output += "        result.append(contentsOf: part\(start)())\n" }
+    output += "        return result\n    }\n"
+    for start in chunks {
+        output += "    private static func part\(start)() -> [MellowsgramPluginHookDescriptor] {\n        [\n"
+        for entry in sorted[start..<min(start + 100, sorted.count)] {
+            let args = entry.arguments.map(quoted).joined(separator: ", ")
+            output += "            .init(className: \(quoted(entry.className)), selector: \(quoted(entry.selector)), arguments: [\(args)], result: \(quoted(entry.result))),\n"
+        }
+        output += "        ]\n    }\n"
+    }
+    output += "}\n"
+    try output.write(to: url, atomically: true, encoding: .utf8)
+}
+
+let args = CommandLine.arguments
+guard args.count == 4 else {
+    fputs("Usage: instrument <TelegramUI/Sources> <catalog.swift> <report.json>\n", stderr)
+    exit(2)
+}
+do {
+    let root = URL(fileURLWithPath: args[1], isDirectory: true).standardizedFileURL
+    let catalog = URL(fileURLWithPath: args[2]).standardizedFileURL
+    let report = URL(fileURLWithPath: args[3])
+    guard let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else {
+        throw CocoaError(.fileReadNoSuchFile)
+    }
+    var entries: [Descriptor] = []
+    var skipped = 0
+    var changed = 0
+    for case let file as URL in files where file.pathExtension == "swift" && file.standardizedFileURL != catalog {
+        let source = try String(contentsOf: file, encoding: .utf8)
+        let path = String(file.path.dropFirst(root.path.count))
+        let visitor = Instrumenter(source: source, path: path)
+        visitor.walk(Parser.parse(source: source))
+        if !visitor.edits.isEmpty {
+            try visitor.rewritten().write(to: file, atomically: true, encoding: .utf8)
+            changed += 1
+        }
+        entries.append(contentsOf: visitor.descriptors)
+        skipped += visitor.skipped
+    }
+    try writeCatalog(entries, to: catalog)
+    let stats: [String: Int] = ["instrumentedMethods": entries.count, "skippedMethods": skipped, "changedFiles": changed]
+    try JSONSerialization.data(withJSONObject: stats, options: [.prettyPrinted, .sortedKeys]).write(to: report)
+    print(stats)
+} catch {
+    fputs("Instrumentation failed: \(error)\n", stderr)
+    exit(1)
+}

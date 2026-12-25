@@ -1294,6 +1294,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }
             }
             
+            MellowsgramPluginManager.shared.setSwiftHookCatalog(MellowsgramGeneratedHookCatalog.entries)
             MellowsgramNetworkPluginHooks.install { direction, method, data, completion in
                 MellowsgramPluginManager.shared.intercept(direction: direction == .request ? .request : .response, method: method, data: data, completion: completion)
             }

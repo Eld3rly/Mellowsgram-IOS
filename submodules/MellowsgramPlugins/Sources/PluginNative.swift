@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import JavaScriptCore
 import ObjectiveC
 
@@ -41,8 +42,8 @@ public enum MellowsgramPluginValueCodec {
     public static func decode(_ value: Any, depth: Int = 0) throws -> MellowsgramPluginNativeValue {
         guard depth <= 8 else { throw MellowsgramPluginNativeError.unsupportedValue }
         if value is NSNull { return .null }
-        if let value = value as? Bool { return .boolean(value) }
         if let value = value as? NSNumber {
+            if CFGetTypeID(value) == CFBooleanGetTypeID() { return .boolean(value.boolValue) }
             let number = value.doubleValue
             guard number.isFinite else { throw MellowsgramPluginNativeError.unsupportedValue }
             return .number(number)
@@ -121,24 +122,100 @@ public enum MellowsgramPluginHookDecision {
 public final class MellowsgramPluginHookRegistry {
     public typealias Handler = (MellowsgramPluginHookContext) -> MellowsgramPluginHookDecision
 
-    private struct Hook {
+    fileprivate struct Hook {
         let token: String
         let pluginId: String
         let className: String
         let selector: String
         let phase: MellowsgramPluginHookPhase
+        let sequence: UInt64
         let handler: Handler
     }
 
     public static let shared = MellowsgramPluginHookRegistry()
     private let lock = NSLock()
     private var hooks: [String: Hook] = [:]
+    private var nextSequence: UInt64 = 0
+    private var swiftHooksEnabled = UserDefaults.standard.bool(forKey: "MellowsgramExperimentalSwiftHooks")
+
+    public var experimentalSwiftHooksEnabled: Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.swiftHooksEnabled
+    }
+
+    public func setExperimentalSwiftHooksEnabled(_ enabled: Bool) {
+        self.lock.lock()
+        self.swiftHooksEnabled = enabled
+        self.lock.unlock()
+        UserDefaults.standard.set(enabled, forKey: "MellowsgramExperimentalSwiftHooks")
+    }
+
+    public func hasHooks(className: String, selector: String) -> Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        if className.hasPrefix("TelegramUI.") && !self.swiftHooksEnabled { return false }
+        return self.hooks.values.contains { $0.className == className && $0.selector == selector }
+    }
+
+    public struct Invocation {
+        public let arguments: [MellowsgramPluginNativeValue]
+        public let replacement: MellowsgramPluginNativeValue?
+        fileprivate let hooks: [Hook]
+        fileprivate let className: String
+        fileprivate let selector: String
+    }
+
+    private func run(_ hook: Hook, arguments: [MellowsgramPluginNativeValue], result: MellowsgramPluginNativeValue?) -> MellowsgramPluginHookDecision {
+        let key = "mellowsgram.hook.callback.\(hook.className).\(hook.selector)"
+        let dictionary = Thread.current.threadDictionary
+        guard dictionary[key] == nil else { return .unchanged }
+        dictionary[key] = true
+        defer { dictionary.removeObject(forKey: key) }
+        return hook.handler(MellowsgramPluginHookContext(className: hook.className, selector: hook.selector, arguments: arguments, result: result))
+    }
+
+    /// Split phases let generated async and throwing methods retain their
+    /// original Swift effects without passing an escaping closure across them.
+    public func begin(className: String, selector: String, arguments: [MellowsgramPluginNativeValue]) -> Invocation {
+        self.lock.lock()
+        let matching = (className.hasPrefix("TelegramUI.") && !self.swiftHooksEnabled) ? [] : self.hooks.values.filter {
+            $0.className == className && $0.selector == selector
+        }.sorted {
+            if $0.pluginId != $1.pluginId { return $0.pluginId < $1.pluginId }
+            return $0.sequence < $1.sequence
+        }
+        self.lock.unlock()
+        var current = arguments
+        var replacement: MellowsgramPluginNativeValue?
+        for hook in matching where hook.phase != .after {
+            switch self.run(hook, arguments: current, result: nil) {
+            case .unchanged: break
+            case let .arguments(args): current = args
+            case let .result(value):
+                if hook.phase == .replace { replacement = value }
+            }
+            if replacement != nil { break }
+        }
+        return Invocation(arguments: current, replacement: replacement, hooks: matching, className: className, selector: selector)
+    }
+
+    public func finish(_ invocation: Invocation, result: MellowsgramPluginNativeValue) -> MellowsgramPluginNativeValue {
+        var current = result
+        for hook in invocation.hooks where hook.phase == .after {
+            if case let .result(value) = self.run(hook, arguments: invocation.arguments, result: current) {
+                current = value
+            }
+        }
+        return current
+    }
 
     @discardableResult
     public func register(pluginId: String, className: String, selector: String, phase: MellowsgramPluginHookPhase, handler: @escaping Handler) -> String {
         let token = UUID().uuidString
         self.lock.lock()
-        self.hooks[token] = Hook(token: token, pluginId: pluginId, className: className, selector: selector, phase: phase, handler: handler)
+        self.nextSequence &+= 1
+        self.hooks[token] = Hook(token: token, pluginId: pluginId, className: className, selector: selector, phase: phase, sequence: self.nextSequence, handler: handler)
         self.lock.unlock()
         return token
     }
@@ -155,19 +232,21 @@ public final class MellowsgramPluginHookRegistry {
         self.lock.unlock()
     }
 
-    public func invoke(className: String, selector: String, arguments: [MellowsgramPluginNativeValue], original: () -> MellowsgramPluginNativeValue?) -> MellowsgramPluginNativeValue? {
-        let recursionKey = "mellowsgram.hook.(className).(selector)"
+    public func invoke(className: String, selector: String, arguments: [MellowsgramPluginNativeValue], original: ([MellowsgramPluginNativeValue]) -> MellowsgramPluginNativeValue?) -> MellowsgramPluginNativeValue? {
+        guard self.hasHooks(className: className, selector: selector) else { return original(arguments) }
+        let recursionKey = "mellowsgram.hook.\(className).\(selector)"
         let dictionary = Thread.current.threadDictionary
-        if dictionary[recursionKey] != nil { return original() }
-        dictionary[recursionKey] = true
-        defer { dictionary.removeObject(forKey: recursionKey) }
+        if dictionary[recursionKey] != nil { return original(arguments) }
 
         self.lock.lock()
         let matching = self.hooks.values.filter { $0.className == className && $0.selector == selector }.sorted {
             if $0.pluginId != $1.pluginId { return $0.pluginId < $1.pluginId }
-            return $0.token < $1.token
+            return $0.sequence < $1.sequence
         }
         self.lock.unlock()
+        if matching.isEmpty { return original(arguments) }
+        dictionary[recursionKey] = true
+        defer { dictionary.removeObject(forKey: recursionKey) }
 
         var currentArguments = arguments
         var replaceResult: MellowsgramPluginNativeValue?
@@ -175,17 +254,17 @@ public final class MellowsgramPluginHookRegistry {
             let decision = hook.handler(MellowsgramPluginHookContext(className: className, selector: selector, arguments: currentArguments, result: nil))
             switch decision {
             case .unchanged:
-                if hook.phase == .replace { replaceResult = .null }
+                break
             case let .arguments(arguments):
                 currentArguments = arguments
-                if hook.phase == .replace { replaceResult = .null }
+                break
             case let .result(result):
-                replaceResult = result
+                if hook.phase == .replace { replaceResult = result }
             }
-            if hook.phase == .replace, let replaceResult { return replaceResult }
+            if replaceResult != nil { break }
         }
 
-        var result = original()
+        var result = replaceResult ?? original(currentArguments)
         for hook in matching where hook.phase == .after {
             switch hook.handler(MellowsgramPluginHookContext(className: className, selector: selector, arguments: currentArguments, result: result)) {
             case .unchanged, .arguments:
@@ -297,6 +376,23 @@ public final class MellowsgramPluginNativeBroker {
         self.lock.unlock()
     }
 
+    public func release(handle: String, pluginId: String) {
+        self.lock.lock()
+        if self.objects[handle]?.pluginId == pluginId { self.objects.removeValue(forKey: handle) }
+        self.lock.unlock()
+    }
+
+    public func registerScoped(pluginId: String, object: AnyObject, className: String, methods: [String: ([MellowsgramPluginNativeValue]) throws -> MellowsgramPluginNativeValue]) throws -> String {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard self.objects.values.filter({ $0.pluginId == pluginId }).count < 64 else {
+            throw MellowsgramPluginNativeError.invalidHandle
+        }
+        let handle = UUID().uuidString
+        self.objects[handle] = NativeObject(pluginId: pluginId, object: object, className: className, methods: methods)
+        return handle
+    }
+
     public func releaseAll(pluginId: String) {
         self.lock.lock()
         self.objects = self.objects.filter { $0.value.pluginId != pluginId }
@@ -304,13 +400,30 @@ public final class MellowsgramPluginNativeBroker {
     }
 
     public func call(handle: String, selector: String, arguments: [MellowsgramPluginNativeValue]) throws -> MellowsgramPluginNativeValue {
+        return try self.call(handle: handle, pluginId: nil, selector: selector, arguments: arguments)
+    }
+
+    public func call(handle: String, pluginId: String?, selector: String, arguments: [MellowsgramPluginNativeValue]) throws -> MellowsgramPluginNativeValue {
         self.lock.lock()
         let object = self.objects[handle]
         self.lock.unlock()
         guard let object else { throw MellowsgramPluginNativeError.invalidHandle }
+        guard object.pluginId == nil || object.pluginId == pluginId else { throw MellowsgramPluginNativeError.invalidHandle }
         guard let method = object.methods[selector] else { throw MellowsgramPluginNativeError.unsupportedSelector }
         guard arguments.count <= 16 else { throw MellowsgramPluginNativeError.unsupportedArguments }
         return try method(arguments)
+    }
+}
+
+public struct MellowsgramPluginProvidedObject {
+    public let className: String
+    public let object: AnyObject
+    public let methods: [String: ([MellowsgramPluginNativeValue]) throws -> MellowsgramPluginNativeValue]
+
+    public init(className: String, object: AnyObject, methods: [String: ([MellowsgramPluginNativeValue]) throws -> MellowsgramPluginNativeValue]) {
+        self.className = className
+        self.object = object
+        self.methods = methods
     }
 }
 

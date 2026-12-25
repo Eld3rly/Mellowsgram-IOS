@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import MellowsgramPlugins
 import Postbox
 import SwiftSignalKit
 import Display
@@ -7770,6 +7771,55 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
 
+    private func mellowsgramPluginObject(kind: String, options: [String: String]) -> MellowsgramPluginProvidedObject? {
+        guard self.isAppeared, let peerId = self.chatLocation.peerId else { return nil }
+        var snapshot: [String: MellowsgramPluginNativeValue] = ["peerId": .string(String(peerId.toInt64()))]
+        var messageId: MessageId?
+        switch kind {
+        case "chat":
+            snapshot["threadId"] = self.chatLocation.threadId.map { .string(String($0)) } ?? .null
+            snapshot["accountId"] = .string(String(self.context.account.peerId.toInt64()))
+        case "profile":
+            guard let peer = self.presentationInterfaceState.renderedPeer?.peer else { return nil }
+            snapshot["title"] = .string(peer.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder))
+        case "message":
+            guard let id = options["id"].flatMap(Int32.init),
+                  let namespace = options["namespace"].flatMap(Int32.init) else { return nil }
+            let idValue = MessageId(peerId: peerId, namespace: namespace, id: id)
+            guard let message = self.chatDisplayNode.historyNode.messageInCurrentHistoryView(idValue) else { return nil }
+            messageId = idValue
+            snapshot["id"] = .number(Double(message.id.id))
+            snapshot["namespace"] = .number(Double(message.id.namespace))
+            snapshot["text"] = .string(message.text)
+            snapshot["timestamp"] = .number(Double(message.timestamp))
+        default:
+            return nil
+        }
+        let value = MellowsgramPluginNativeValue.dictionary(snapshot)
+        var methods: [String: ([MellowsgramPluginNativeValue]) throws -> MellowsgramPluginNativeValue] = [
+            "snapshot": { args in
+                guard args.isEmpty else { throw MellowsgramPluginNativeError.unsupportedArguments }
+                return value
+            }
+        ]
+        if kind == "chat" || kind == "message" {
+            let target = messageId
+            methods["refresh"] = { [weak self] args in
+                guard args.isEmpty else { throw MellowsgramPluginNativeError.unsupportedArguments }
+                DispatchQueue.main.async {
+                    guard let self, self.isAppeared, self.chatLocation.peerId == peerId else { return }
+                    if let target {
+                        self.chatDisplayNode.historyNode.requestMessageUpdate(target)
+                    } else {
+                        self.chatDisplayNode.historyNode.mellowsgramRefreshVisibleMessages()
+                    }
+                }
+                return .null
+            }
+        }
+        return MellowsgramPluginProvidedObject(className: "TelegramUI." + kind, object: NSObject(), methods: methods)
+    }
+
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.forwardSideListAppearance(.didAppear, animated: animated)
@@ -7786,6 +7836,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.chatDisplayNode.historyNode.experimentalSnapScrollToItem = false
         self.chatDisplayNode.historyNode.canReadHistory.set(self.computedCanReadHistoryPromise.get())
         self.isAppeared = true
+        MellowsgramPluginManager.shared.setObjectProvider(owner: self) { [weak self] kind, options in
+            self?.mellowsgramPluginObject(kind: kind, options: options)
+        }
         self.historyReadsSuspendedWhileCovered = false
         self.updateIsOnScreen()
         self.chatDisplayNode.historyNode.areContentAnimationsEnabled = true
@@ -8231,6 +8284,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        MellowsgramPluginManager.shared.clearObjectProvider(owner: self)
         self.forwardSideListAppearance(.willDisappear, animated: animated)
 
         self.walletTransferAnimationsVisible = false

@@ -1,0 +1,108 @@
+"""CI integration test for the host SwiftSyntax instrumenter and hook runtime."""
+
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+
+FIXTURE = """
+final class Fixture {
+    var recorded = ""
+    func calculate(_ value: Int) -> Int { value * 2 }
+    static func label(_ value: String?) -> String { value ?? "empty" }
+    func record(_ value: String) { recorded = value }
+    func unsupported(_ value: inout Int) { value += 1 }
+    func concurrent() async -> Int { 1 }
+    func throwing() throws -> String { "ok" }
+    func generic<T>(_ value: T) -> T { value }
+}
+"""
+
+MAIN = """
+import Foundation
+let registry = MellowsgramPluginHookRegistry.shared
+let fixture = Fixture()
+let selector = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("calculate__") }!.selector
+let owner = "TelegramUI.Fixture"
+registry.setExperimentalSwiftHooksEnabled(false)
+let asyncSelector = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("concurrent__") }!.selector
+let throwSelector = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("throwing__") }!.selector
+registry.setExperimentalSwiftHooksEnabled(true)
+_ = registry.register(pluginId: "a", className: owner, selector: asyncSelector, phase: .after) { _ in .result(.number(7)) }
+_ = registry.register(pluginId: "a", className: owner, selector: throwSelector, phase: .after) { _ in .result(.string("changed")) }
+Task {
+    let value = await fixture.concurrent()
+    precondition(value == 7)
+    let text = try! fixture.throwing()
+    precondition(text == "changed")
+    registry.setExperimentalSwiftHooksEnabled(false)
+    exit(0)
+}
+dispatchMain()
+let before = registry.register(pluginId: "a", className: owner, selector: selector, phase: .before) { _ in
+    .arguments([.number(5)])
+}
+precondition(fixture.calculate(2) == 4)
+registry.setExperimentalSwiftHooksEnabled(true)
+let after = registry.register(pluginId: "b", className: owner, selector: selector, phase: .after) { context in
+    precondition(context.result == .number(10))
+    return .result(.number(11))
+}
+precondition(fixture.calculate(2) == 11)
+registry.remove(before)
+registry.remove(after)
+let replace = registry.register(pluginId: "a", className: owner, selector: selector, phase: .replace) { _ in
+    .result(.number(33))
+}
+precondition(fixture.calculate(2) == 33)
+registry.remove(replace)
+let invalid = registry.register(pluginId: "a", className: owner, selector: selector, phase: .replace) { _ in
+    .result(.string("wrong type"))
+}
+precondition(fixture.calculate(2) == 4)
+registry.remove(invalid)
+precondition(Fixture.label(nil) == "empty")
+precondition(Fixture.label("ok") == "ok")
+fixture.record("saved")
+precondition(fixture.recorded == "saved")
+registry.setExperimentalSwiftHooksEnabled(false)
+"""
+
+
+def main():
+    tool, swiftc = sys.argv[1:]
+    root = pathlib.Path(__file__).resolve().parents[2]
+    with tempfile.TemporaryDirectory() as directory:
+        temp = pathlib.Path(directory)
+        sources = temp / "sources"
+        sources.mkdir()
+        fixture = sources / "Fixture.swift"
+        fixture.write_text(FIXTURE)
+        catalog = temp / "Catalog.swift"
+        report = temp / "report.json"
+        subprocess.run([tool, str(sources), str(catalog), str(report)], check=True)
+        generated = fixture.read_text()
+        assert "__mellowsgramOriginal_" in generated
+        assert "func unsupported(_ value: inout Int)" in generated
+        entries = catalog.read_text()
+        assert re.search(r'calculate__[0-9a-f]+', entries)
+        assert not re.search(r'(unsupported|generic)__', entries)
+        # Compile and exercise the real runtime together with generated wrappers.
+        fixture.write_text(generated.replace("import MellowsgramPlugins\n", "", 1))
+        catalog.write_text(entries.replace("import MellowsgramPlugins\n", "", 1))
+        main_file = temp / "main.swift"
+        main_file.write_text(MAIN)
+        plugin = root / "submodules/MellowsgramPlugins/Sources"
+        executable = temp / "hook-test"
+        subprocess.run(
+            [swiftc, str(plugin / "PluginNative.swift"), str(plugin / "PluginSwiftHooks.swift"),
+             str(fixture), str(catalog), str(main_file), "-framework", "JavaScriptCore", "-o", str(executable)],
+            check=True,
+        )
+        subprocess.run([str(executable)], check=True)
+
+
+if __name__ == "__main__":
+    main()

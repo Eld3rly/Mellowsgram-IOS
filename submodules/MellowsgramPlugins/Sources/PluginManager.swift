@@ -87,6 +87,9 @@ public final class MellowsgramPluginManager {
     private var accounts: [Int64: AccountConnection] = [:]
     private var menuItemsByPlugin: [String: [MellowsgramPluginMenuItem]] = [:]
     private var runtimeErrors: [String: String] = [:]
+    private var swiftHookCatalog: [MellowsgramPluginHookDescriptor] = []
+    private var objectProviderOwner: ObjectIdentifier?
+    private var objectProvider: ((String, [String: String]) -> MellowsgramPluginProvidedObject?)?
     private let snapshotsPromise = ValuePromise<[MellowsgramPluginSnapshot]>([], ignoreRepeated: false)
     private let safetyPromise: ValuePromise<MellowsgramPluginSafetyState>
     let safetyCoordinator: MellowsgramPluginSafetyCoordinator
@@ -168,7 +171,7 @@ public final class MellowsgramPluginManager {
 
     public func setEnabled(_ enabled: Bool, id: String) {
         self.lock.lock()
-        guard let package = self.packages[id] else {
+        guard self.packages[id] != nil else {
             self.lock.unlock()
             return
         }
@@ -177,18 +180,21 @@ public final class MellowsgramPluginManager {
         self.runtimeErrors.removeValue(forKey: id)
         if enabled {
             self.enabledIds.insert(id)
-            if !self.safetyCoordinator.current.safeModeEnabled {
-                self.runtimes[id] = MellowsgramPluginRuntime(package: package, manager: self)
-            }
         } else {
             self.enabledIds.remove(id)
         }
         self.persistEnabledLocked()
         self.lock.unlock()
         previous?.stop()
-        if !enabled {
-            self.cancelUI(pluginId: id)
-            self.nativeBroker.releaseAll(pluginId: id)
+        self.cancelUI(pluginId: id)
+        self.nativeBroker.releaseAll(pluginId: id)
+        if enabled {
+            self.lock.lock()
+            if self.enabledIds.contains(id), self.runtimes[id] == nil,
+               !self.safetyCoordinator.current.safeModeEnabled, let package = self.packages[id] {
+                self.runtimes[id] = MellowsgramPluginRuntime(package: package, manager: self)
+            }
+            self.lock.unlock()
         }
         self.publishSnapshots()
     }
@@ -205,8 +211,11 @@ public final class MellowsgramPluginManager {
             self.fullAccessIds.remove(id)
         }
         self.persistFullAccessLocked()
+        let restart = self.enabledIds.contains(id)
         self.lock.unlock()
-        if !enabled {
+        if restart {
+            self.setEnabled(true, id: id)
+        } else if !enabled {
             self.removeHooks(pluginId: id)
             self.nativeBroker.releaseAll(pluginId: id)
         }
@@ -262,6 +271,79 @@ public final class MellowsgramPluginManager {
         return fullAccess && (permission == .hooksMethods || permission == .nativeReflection)
     }
 
+    public var experimentalSwiftHooksEnabled: Bool {
+        self.hookRegistry.experimentalSwiftHooksEnabled
+    }
+
+    public func setExperimentalSwiftHooksEnabled(_ enabled: Bool) {
+        self.hookRegistry.setExperimentalSwiftHooksEnabled(enabled)
+        self.publishSnapshots()
+    }
+
+    public func setSwiftHookCatalog(_ entries: [MellowsgramPluginHookDescriptor]) {
+        self.lock.lock()
+        self.swiftHookCatalog = entries
+        self.lock.unlock()
+    }
+
+    func hookCatalog(query: String, offset: Int, limit: Int) -> [[String: Any]] {
+        self.lock.lock()
+        let entries = self.swiftHookCatalog
+        self.lock.unlock()
+        let filtered = query.isEmpty ? entries : entries.filter {
+            $0.className.localizedCaseInsensitiveContains(query) || $0.selector.localizedCaseInsensitiveContains(query)
+        }
+        return filtered.dropFirst(max(0, offset)).prefix(max(0, min(limit, 200))).map(\.json)
+    }
+
+    func isGeneratedSwiftHook(className: String, selector: String) -> Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.swiftHookCatalog.contains { $0.className == className && $0.selector == selector }
+    }
+
+    /// Providers run on the main queue. The owner is identified without
+    /// retaining the view controller that supplies the objects.
+    public func setObjectProvider(owner: AnyObject, provider: @escaping (String, [String: String]) -> MellowsgramPluginProvidedObject?) {
+        self.lock.lock()
+        self.objectProviderOwner = ObjectIdentifier(owner)
+        self.objectProvider = provider
+        self.lock.unlock()
+    }
+
+    public func clearObjectProvider(owner: AnyObject) {
+        self.lock.lock()
+        if self.objectProviderOwner == ObjectIdentifier(owner) {
+            self.objectProviderOwner = nil
+            self.objectProvider = nil
+        }
+        self.lock.unlock()
+    }
+
+    func requestObject(pluginId: String, kind: String, options: [String: String], completion: @escaping ([String: Any]) -> Void) {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .nativeFullAccess),
+              kind != "message" || self.permissionAllowed(pluginId: pluginId, permission: .messagesRead) else {
+            completion(["error": "Native object permission denied"])
+            return
+        }
+        DispatchQueue.main.async {
+            self.lock.lock()
+            let provider = self.objectProvider
+            self.lock.unlock()
+            guard self.permissionAllowed(pluginId: pluginId, permission: .nativeFullAccess),
+                  let provided = provider?(kind, options) else {
+                completion(["error": "Object is not available"])
+                return
+            }
+            do {
+                let handle = try self.nativeBroker.registerScoped(pluginId: pluginId, object: provided.object, className: provided.className, methods: provided.methods)
+                completion(["handle": handle, "className": provided.className])
+            } catch {
+                completion(["error": error.localizedDescription])
+            }
+        }
+    }
+
     func beginExecution(pluginId: String, hookClass: String? = nil, hookSelector: String? = nil, phase: String) -> String? {
         self.lock.lock()
         let package = self.packages[pluginId]
@@ -291,8 +373,8 @@ public final class MellowsgramPluginManager {
     /// Stable Swift hook points call this wrapper instead of exposing arbitrary
     /// runtime memory to JavaScript. Objective-C adapters may use the same
     /// entry point after they have validated their selector and arguments.
-    public func invokeHook(className: String, selector: String, arguments: [MellowsgramPluginNativeValue], original: () -> MellowsgramPluginNativeValue?) -> MellowsgramPluginNativeValue? {
-        guard !self.safetyCoordinator.current.safeModeEnabled else { return original() }
+    public func invokeHook(className: String, selector: String, arguments: [MellowsgramPluginNativeValue], original: ([MellowsgramPluginNativeValue]) -> MellowsgramPluginNativeValue?) -> MellowsgramPluginNativeValue? {
+        guard !self.safetyCoordinator.current.safeModeEnabled else { return original(arguments) }
         return self.hookRegistry.invoke(className: className, selector: selector, arguments: arguments, original: original)
     }
 

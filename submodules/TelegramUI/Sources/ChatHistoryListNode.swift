@@ -4434,6 +4434,16 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
         }
     }
+
+    func mellowsgramRefreshVisibleMessages() {
+        var ids = Set<MessageId>()
+        self.forEachVisibleMessageItemNode { item in
+            if let message = item.item?.message { ids.insert(message.id) }
+        }
+        for id in ids {
+            self.requestMessageUpdate(id)
+        }
+    }
     
     public func latestMessageInCurrentHistoryView() -> EngineMessage? {
         if let historyView = self.historyView {
