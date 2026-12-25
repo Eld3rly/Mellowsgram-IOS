@@ -1325,7 +1325,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         var textIndex = 0
                         for field in fields {
                             if field.type == "text" {
-                                let textValue = textIndex < (alert.textFields?.count ?? 0) ? alert.textFields?[textIndex]?.text : nil
+                                let textValue: String?
+                                if let textFields = alert.textFields, textIndex < textFields.count {
+                                    textValue = textFields[textIndex].text
+                                } else {
+                                    textValue = nil
+                                }
                                 values[field.id] = textValue ?? ""
                                 textIndex += 1
                             } else if field.type == "switch" {
@@ -1459,7 +1464,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             }
         }
         self.sharedContextPromise.set(sharedContextSignal
-        |> mapToSignal { sharedApplicationContext, loggingSettings -> Signal<SharedApplicationContext, NoError> in
+        |> mapToSignal { (value: (SharedApplicationContext, LoggingSettings)) -> Signal<SharedApplicationContext, NoError> in
+            let sharedApplicationContext = value.0
+            let loggingSettings = value.1
             Logger.shared.logToFile = loggingSettings.logToFile
             Logger.shared.logToConsole = loggingSettings.logToConsole
             Logger.shared.redactSensitiveData = loggingSettings.redactSensitiveData
@@ -1674,7 +1681,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     self.registerForNotifications(context: context.context, authorize: authorizeNotifications)
 
                     if let incident = MellowsgramPluginManager.shared.consumePendingIncident() {
-                        let languageCode = context.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
+                        let languageCode = context.sharedApplicationContext.sharedContext.currentPresentationData.with { $0 }.strings.primaryComponent.languageCode
                         let suspected = incident.suspectedPluginId.flatMap { id in MellowsgramPluginManager.shared.installed().first(where: { $0.manifest.id == id }) }
                         let message: String
                         if let suspected {
