@@ -117,7 +117,7 @@ This is Mellowsgram's own JavaScript format; Exteragram Python and AyuGram deskt
 Hooks run in deterministic `pluginId` order and are guarded against recursion. A plugin that throws or exceeds a callback deadline is disabled without taking down the app. A hook returns `{args}` from `before`, `{result}` from `after`, or `{result}` from `replace`:
 
 ```javascript
-const entries = Mellowsgram.hooks.catalog({query: "ChatControllerImpl", limit: 100});
+const entries = Mellowsgram.hooks.catalog({query: "openHashtag", limit: 100});
 const entry = entries.find(item => item.selector.startsWith("openHashtag__"));
 if (entry) {
   const hook = Mellowsgram.hooks.add({

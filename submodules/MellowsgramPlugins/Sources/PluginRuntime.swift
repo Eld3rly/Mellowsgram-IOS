@@ -385,35 +385,38 @@ final class MellowsgramPluginRuntime {
             "args": context.arguments.map(MellowsgramPluginValueCodec.object),
             "result": context.result.map(MellowsgramPluginValueCodec.object) ?? NSNull()
         ]
-        let invoke = {
+        let invoke: () -> MellowsgramPluginHookDecision = {
+            guard self.isActive else { return .unchanged }
             let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, hookClass: context.className, hookSelector: context.selector, phase: "hook.\(phase.rawValue)")
             let value = callback.call(withArguments: [payload])
+            let decision = self.decodeHookDecision(value, phase: phase)
             self.manager?.endExecution(executionId)
             self.reportContextExceptionIfNeeded()
-            return value
+            return decision
         }
-        let result: JSValue?
         if DispatchQueue.getSpecific(key: self.queueKey) != nil {
-            result = invoke()
-        } else {
-            let semaphore = DispatchSemaphore(value: 0)
-            let resultLock = NSLock()
-            var pendingResult: JSValue?
-            self.queue.async {
-                let value = invoke()
-                resultLock.lock()
-                pendingResult = value
-                resultLock.unlock()
-                semaphore.signal()
-            }
-            if semaphore.wait(timeout: .now() + .milliseconds(35)) == .timedOut {
-                self.manager?.reportRuntimeError(pluginId: self.package.manifest.id, message: "Hook callback timed out")
-                return .unchanged
-            }
-            resultLock.lock()
-            result = pendingResult
-            resultLock.unlock()
+            return invoke()
         }
+        let semaphore = DispatchSemaphore(value: 0)
+        let resultLock = NSLock()
+        var pendingResult: MellowsgramPluginHookDecision = .unchanged
+        self.queue.async {
+            let value = invoke()
+            resultLock.lock()
+            pendingResult = value
+            resultLock.unlock()
+            semaphore.signal()
+        }
+        if semaphore.wait(timeout: .now() + .milliseconds(35)) == .timedOut {
+            self.manager?.reportRuntimeError(pluginId: self.package.manifest.id, message: "Hook callback timed out")
+            return .unchanged
+        }
+        resultLock.lock()
+        defer { resultLock.unlock() }
+        return pendingResult
+    }
+
+    private func decodeHookDecision(_ result: JSValue?, phase: MellowsgramPluginHookPhase) -> MellowsgramPluginHookDecision {
         guard let result, !result.isNull, !result.isUndefined else { return .unchanged }
         if let args = result.forProperty("args"), !args.isUndefined, let object = args.toObject() {
             if let values = try? MellowsgramPluginValueCodec.decode(object), case let .array(array) = values {

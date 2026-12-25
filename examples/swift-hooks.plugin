@@ -11,7 +11,7 @@
 
 // Enable full native access in the plugin's information screen and enable
 // Experimental Swift hooks in Plugins before using this example.
-const hooks = Mellowsgram.hooks.catalog({query: "ChatControllerImpl", limit: 200});
+const hooks = Mellowsgram.hooks.catalog({query: "openHashtag", limit: 200});
 const target = hooks.find(item => item.selector.startsWith("openHashtag__"));
 if (target) {
   Mellowsgram.hooks.add({
