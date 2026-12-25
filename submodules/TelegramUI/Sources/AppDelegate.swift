@@ -1694,9 +1694,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                                 : "Mellowsgram crashed while plugins were enabled.\nAll plugins are disabled in Safe Mode.\nThe specific plugin could not be determined."
                         }
                         let alert = UIAlertController(title: "Safe Mode", message: message, preferredStyle: .alert)
-                        alert.addAction(UIAlertAction(title: languageCode.lowercased().hasPrefix("ru") ? "Открыть плагины" : "Open Plugins", style: .default, handler: { [weak self] _ in
-                            guard let self else { return }
-                            self.mainWindow.present(mellowsgramPluginsController(context: context.context), on: .root)
+                        alert.addAction(UIAlertAction(title: languageCode.lowercased().hasPrefix("ru") ? "Открыть плагины" : "Open Plugins", style: .default, handler: { [weak appDelegate = self] _ in
+                            guard let appDelegate else { return }
+                            appDelegate.mainWindow.present(mellowsgramPluginsController(context: context.context), on: .root)
                         }))
                         alert.addAction(UIAlertAction(title: languageCode.lowercased().hasPrefix("ru") ? "Оставить Safe Mode" : "Leave Safe Mode", style: .cancel))
                         self.mainWindow.presentNative(alert)
