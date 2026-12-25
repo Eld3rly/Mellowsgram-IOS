@@ -172,11 +172,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          swiftc_path="$(xcrun --find swiftc)"
+          swiftc_path="$(xcrun --sdk macosx --find swiftc)"
+          export MELLOWGRAM_HOST_SDK="$(xcrun --sdk macosx --show-sdk-path)"
           host_lib="$(dirname "$swiftc_path")/../lib/swift/host"
           test -d "$host_lib/SwiftSyntax.swiftmodule"
           tool="$RUNNER_TEMP/mellowsgram-swift-instrument"
-          "$swiftc_path" tools/swift-hooks/Instrument.swift \
+          "$swiftc_path" -sdk "$MELLOWGRAM_HOST_SDK" -target arm64-apple-macosx15.0 tools/swift-hooks/Instrument.swift \
             -I "$host_lib" -L "$host_lib" -lSwiftSyntax -lSwiftParser \
             -Xlinker -rpath -Xlinker "$host_lib" -o "$tool"
           python3 ci/tests/test_swift_hooks.py "$tool" "$swiftc_path"

@@ -1,6 +1,7 @@
 """CI integration test for the host SwiftSyntax instrumenter and hook runtime."""
 
 import pathlib
+import os
 import re
 import subprocess
 import sys
@@ -128,7 +129,8 @@ def main():
         plugin = root / "submodules/MellowsgramPlugins/Sources"
         executable = temp / "hook-test"
         subprocess.run(
-            [swiftc, str(plugin / "PluginNative.swift"), str(plugin / "PluginSwiftHooks.swift"),
+            [swiftc, "-sdk", os.environ["MELLOWGRAM_HOST_SDK"], "-target", "arm64-apple-macosx15.0",
+             str(plugin / "PluginNative.swift"), str(plugin / "PluginSwiftHooks.swift"),
              str(fixture), str(catalog), str(main_file), "-framework", "JavaScriptCore", "-o", str(executable)],
             check=True,
         )
