@@ -2,8 +2,6 @@ import Foundation
 import TelegramCore
 import MellowsgramPlugins
 
-private typealias HookValue = MellowsgramPluginNativeValue
-private typealias HookScope = MellowsgramPluginSwiftObjectScope
 
 // Peer ids are decimal strings, so JavaScript never rounds a 64-bit id.
 extension EnginePeer.Id: @retroactive MellowsgramPluginSwiftBridgeValue {
@@ -60,54 +58,841 @@ extension EngineMessage.Index: @retroactive MellowsgramPluginSwiftBridgeValue {
     }
 }
 
-private func messageFields(_ message: EngineMessage, scope: HookScope) -> [String: HookValue] {
-    [
-        "id": message.id.pluginValue(in: scope),
-        "text": .string(message.text),
-        "timestamp": message.timestamp.pluginValue,
-        "stableId": message.stableId.pluginValue,
-        "authorId": message.author.map { $0.id.pluginValue(in: scope) } ?? .null
-    ]
+private func encode<T>(_ value: T, _ scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+    MellowsgramPluginSwiftDynamic.encode(value, in: scope)
+}
+
+private func read<T>(_ fields: [String: MellowsgramPluginNativeValue], _ key: String, like original: T, _ scope: MellowsgramPluginSwiftObjectScope) -> T? {
+    guard let value = fields[key] else { return nil }
+    return MellowsgramPluginSwiftDynamic.decode(T.self, from: value, in: scope)
+}
+
+extension EngineMessage.GroupInfo: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        .dictionary(["$type": .string("MessageGroupInfo"), "stableId": self.stableId.pluginValue])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
+        guard case let .dictionary(fields) = value, fields.count == 2,
+              fields["$type"] == .string("MessageGroupInfo"), let field = fields["stableId"],
+              let stableId = UInt32.fromPluginValue(field) else { return nil }
+        return Self(stableId: stableId)
+    }
+}
+
+extension EngineMessage.AssociatedThreadInfo: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        .dictionary(["$type": .string("AssociatedThreadInfo"), "title": self.title.pluginValue,
+                     "icon": self.icon.pluginValue, "iconColor": self.iconColor.pluginValue, "isClosed": self.isClosed.pluginValue])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
+        guard case let .dictionary(fields) = value, fields.count == 5,
+              fields["$type"] == .string("AssociatedThreadInfo"),
+              let titleValue = fields["title"], let title = String.fromPluginValue(titleValue),
+              let iconValue = fields["icon"], let icon = (Int64?).fromPluginValue(iconValue),
+              let colorValue = fields["iconColor"], let color = Int32.fromPluginValue(colorValue),
+              let closedValue = fields["isClosed"], let closed = Bool.fromPluginValue(closedValue) else { return nil }
+        return EngineMessage.AssociatedThreadInfo(title: title, icon: icon, iconColor: color, isClosed: closed)
+    }
+}
+
+extension EngineMessage.ForwardInfo: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        let author = self.author.map(EnginePeer.init)
+        let source = self.source.map(EnginePeer.init)
+        return .dictionary(["$type": .string("MessageForwardInfo"),
+            "author": encode(author, scope), "source": encode(source, scope),
+            "sourceMessageId": encode(self.sourceMessageId, scope), "date": self.date.pluginValue,
+            "authorSignature": encode(self.authorSignature, scope), "psaType": encode(self.psaType, scope),
+            "flags": self.flags.rawValue.pluginValue])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
+        guard case let .dictionary(fields) = value, fields.count == 8,
+              fields["$type"] == .string("MessageForwardInfo"),
+              let author = read(fields, "author", like: Optional<EnginePeer>.none, scope),
+              let source = read(fields, "source", like: Optional<EnginePeer>.none, scope),
+              let sourceId = read(fields, "sourceMessageId", like: Optional<EngineMessage.Id>.none, scope),
+              let date = read(fields, "date", like: Int32(0), scope),
+              let signature = read(fields, "authorSignature", like: Optional<String>.none, scope),
+              let psa = read(fields, "psaType", like: Optional<String>.none, scope),
+              let flags = read(fields, "flags", like: Int32(0), scope) else { return nil }
+        return Self(author: author?._asPeer(), source: source?._asPeer(), sourceMessageId: sourceId,
+                    date: date, authorSignature: signature, psaType: psa, flags: .init(rawValue: flags))
+    }
 }
 
 extension TelegramCore.EngineMessage: @retroactive MellowsgramPluginSwiftBridgeValue {
     public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
-        scope.store(self, type: "EngineMessage", fields: messageFields(self, scope: scope))
+        return self.pluginMessageValue(in: scope, depth: 0)
+    }
+
+    private func pluginMessageValue(in scope: MellowsgramPluginSwiftObjectScope, depth: Int) -> MellowsgramPluginNativeValue {
+        if depth >= 2 {
+            return scope.store(self, type: "EngineMessageReference", fields: ["id": encode(self.id, scope)])
+        }
+        let associated = self.associatedMessages.map { EngineMessage($0.1).pluginMessageValue(in: scope, depth: depth + 1) }
+        return scope.store(self, type: "EngineMessage", fields: [
+            "id": encode(self.id, scope), "stableId": self.stableId.pluginValue,
+            "stableVersion": self.stableVersion.pluginValue, "text": self.text.pluginValue,
+            "timestamp": self.timestamp.pluginValue, "globallyUniqueId": encode(self.globallyUniqueId, scope),
+            "groupingKey": encode(self.groupingKey, scope), "groupInfo": encode(self.groupInfo, scope),
+            "threadId": encode(self.threadId, scope), "flags": self.flags.rawValue.pluginValue,
+            "tags": self.tags.rawValue.pluginValue, "globalTags": self.globalTags.rawValue.pluginValue,
+            "localTags": self.localTags.rawValue.pluginValue, "customTags": encode(self.customTags, scope),
+            "forwardInfo": encode(self.forwardInfo, scope), "author": encode(self.author, scope),
+            "authorId": encode(self.author?.id, scope),
+            "attributes": .array(self.attributes.map { encodeAttribute($0, scope) }),
+            "media": encode(self.engineMedia, scope),
+            "peers": encode(Array(self.enginePeers.values), scope),
+            "associatedMessages": .array(associated),
+            "associatedMedia": encode(self.associatedMedia, scope), "associatedStories": encode(self.associatedStories, scope),
+            "associatedMessageIds": encode(self.associatedMessageIds, scope),
+            "associatedThreadInfo": encode(self.associatedThreadInfo, scope)
+        ])
     }
 
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> EngineMessage? {
-        guard let (original, fields) = scope.resolve(value, type: "EngineMessage", editable: ["text"], as: EngineMessage.self),
-              case let .string(text)? = fields["text"] else { return nil }
-        return original.withUpdatedText(text)
+        if let (original, _) = scope.resolve(value, type: "EngineMessage", editable: [], as: Self.self) { return original }
+        let editable: Set<String> = ["stableVersion", "text", "timestamp", "globallyUniqueId", "groupingKey",
+            "groupInfo", "threadId", "flags", "tags", "globalTags", "localTags", "customTags", "forwardInfo",
+            "author", "authorId", "attributes", "media", "peers", "associatedMessages", "associatedMedia", "associatedStories", "associatedMessageIds", "associatedThreadInfo"]
+        guard let (original, fields) = scope.resolve(value, type: "EngineMessage", editable: editable, as: Self.self),
+              let stableVersion = read(fields, "stableVersion", like: original.stableVersion, scope),
+              let text = read(fields, "text", like: original.text, scope),
+              let timestamp = read(fields, "timestamp", like: original.timestamp, scope),
+              let unique = read(fields, "globallyUniqueId", like: original.globallyUniqueId, scope),
+              let grouping = read(fields, "groupingKey", like: original.groupingKey, scope),
+              let groupInfo = read(fields, "groupInfo", like: original.groupInfo, scope),
+              let thread = read(fields, "threadId", like: original.threadId, scope),
+              let flags = read(fields, "flags", like: original.flags.rawValue, scope),
+              let tags = read(fields, "tags", like: original.tags.rawValue, scope),
+              let globalTags = read(fields, "globalTags", like: original.globalTags.rawValue, scope),
+              let localTags = read(fields, "localTags", like: original.localTags.rawValue, scope),
+              let customTags = read(fields, "customTags", like: original.customTags, scope),
+              let forward = read(fields, "forwardInfo", like: original.forwardInfo, scope),
+              var author = read(fields, "author", like: original.author, scope),
+              let authorId = read(fields, "authorId", like: original.author?.id, scope),
+              let media = read(fields, "media", like: original.engineMedia, scope),
+              let peers = read(fields, "peers", like: Array(original.enginePeers.values), scope),
+              let associatedMedia = read(fields, "associatedMedia", like: original.associatedMedia, scope),
+              let associatedStories = read(fields, "associatedStories", like: original.associatedStories, scope),
+              let associatedIds = read(fields, "associatedMessageIds", like: original.associatedMessageIds, scope),
+              let threadInfo = read(fields, "associatedThreadInfo", like: original.associatedThreadInfo, scope),
+              case let .array(attributeValues)? = fields["attributes"],
+              case let .array(messageValues)? = fields["associatedMessages"] else { return nil }
+        // authorId is a convenience for selecting an already supplied peer.
+        if authorId != original.author?.id {
+            if author?.id != authorId {
+                if let authorId {
+                    guard let peer = peers.first(where: { $0.id == authorId }) ?? original.enginePeers[authorId] else { return nil }
+                    author = peer
+                } else {
+                    author = nil
+                }
+            }
+        }
+        var attributes: [EngineMessage.Attribute] = []
+        for value in attributeValues {
+            guard let attribute = decodeAttribute(value, scope) else { return nil }
+            attributes.append(attribute)
+        }
+        if text != original.text {
+            guard original.richText == nil else { return nil }
+            attributes.removeAll { $0 is TextEntitiesMessageAttribute }
+        }
+        var mappedPeers: [EnginePeer.Id: EnginePeer] = [:]
+        for peer in peers { mappedPeers[peer.id] = peer }
+        if let author { mappedPeers[author.id] = author }
+        var associated: [EngineMessage.Id: EngineMessage] = [:]
+        for value in messageValues {
+            let message = EngineMessage.fromPluginValue(value, in: scope)
+                ?? scope.resolve(value, type: "EngineMessageReference", editable: [], as: EngineMessage.self)?.0
+            guard let message else { return nil }
+            associated[message.id] = message
+        }
+        return EngineMessage(stableId: original.stableId, stableVersion: stableVersion, id: original.id,
+            globallyUniqueId: unique, groupingKey: grouping, groupInfo: groupInfo, threadId: thread,
+            timestamp: timestamp, flags: .init(rawValue: flags), tags: .init(rawValue: tags),
+            globalTags: .init(rawValue: globalTags), localTags: .init(rawValue: localTags), customTags: customTags,
+            forwardInfo: forward, author: author, text: text, attributes: attributes, media: media,
+            peers: mappedPeers, associatedMessages: associated, associatedMessageIds: associatedIds,
+            associatedMedia: associatedMedia, associatedThreadInfo: threadInfo, associatedStories: associatedStories)
+    }
+}
+
+extension TelegramPeerUsername: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        .dictionary(["$type": .string("TelegramPeerUsername"), "username": self.username.pluginValue, "flags": self.flags.rawValue.pluginValue])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
+        guard case let .dictionary(fields) = value, fields.count == 3, fields["$type"] == .string("TelegramPeerUsername"),
+              let nameValue = fields["username"], let name = String.fromPluginValue(nameValue),
+              let flagsValue = fields["flags"], let flags = Int32.fromPluginValue(flagsValue) else { return nil }
+        return Self(flags: .init(rawValue: flags), username: name)
     }
 }
 
 extension TelegramCore.EnginePeer: @retroactive MellowsgramPluginSwiftBridgeValue {
     public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
-        var fields: [String: HookValue] = ["id": self.id.pluginValue(in: scope)]
+        var fields: [String: MellowsgramPluginNativeValue] = ["id": encode(self.id, scope)]
         switch self {
-        case let .user(user):
+        case let .user(peer):
             fields["kind"] = .string("user")
-            fields["firstName"] = user.firstName.pluginValue
-            fields["lastName"] = user.lastName.pluginValue
-        case .legacyGroup: fields["kind"] = .string("legacyGroup")
-        case .channel: fields["kind"] = .string("channel")
-        case .community: fields["kind"] = .string("community")
-        case .secretChat: fields["kind"] = .string("secretChat")
+            fields["firstName"] = encode(peer.firstName, scope)
+            fields["lastName"] = encode(peer.lastName, scope)
+            fields["username"] = encode(peer.username, scope)
+            fields["phone"] = encode(peer.phone, scope)
+            fields["photo"] = encode(peer.photo, scope)
+            fields["botInfo"] = encode(peer.botInfo, scope)
+            fields["restrictionInfo"] = encode(peer.restrictionInfo, scope)
+            fields["flags"] = encode(peer.flags.rawValue, scope)
+            fields["emojiStatus"] = encode(peer.emojiStatus, scope)
+            fields["usernames"] = encode(peer.usernames, scope)
+            fields["storiesHidden"] = encode(peer.storiesHidden, scope)
+            fields["nameColor"] = encode(peer.nameColor, scope)
+            fields["backgroundEmojiId"] = encode(peer.backgroundEmojiId, scope)
+            fields["profileColor"] = encode(peer.profileColor, scope)
+            fields["profileBackgroundEmojiId"] = encode(peer.profileBackgroundEmojiId, scope)
+            fields["subscriberCount"] = encode(peer.subscriberCount, scope)
+            fields["verificationIconFileId"] = encode(peer.verificationIconFileId, scope)
+            fields["linkedCommunityId"] = encode(peer.linkedCommunityId, scope)
+        case let .legacyGroup(peer):
+            fields["kind"] = .string("legacyGroup")
+            fields["title"] = encode(peer.title, scope)
+            fields["photo"] = encode(peer.photo, scope)
+            fields["participantCount"] = encode(peer.participantCount, scope)
+            fields["role"] = encode(peer.role, scope)
+            fields["membership"] = encode(peer.membership, scope)
+            fields["flags"] = encode(peer.flags.rawValue, scope)
+            fields["defaultBannedRights"] = encode(peer.defaultBannedRights, scope)
+            fields["migrationReference"] = encode(peer.migrationReference, scope)
+            fields["creationDate"] = encode(peer.creationDate, scope)
+            fields["version"] = encode(peer.version, scope)
+        case let .channel(peer):
+            fields["kind"] = .string("channel")
+            fields["title"] = encode(peer.title, scope)
+            fields["username"] = encode(peer.username, scope)
+            fields["photo"] = encode(peer.photo, scope)
+            fields["creationDate"] = encode(peer.creationDate, scope)
+            fields["version"] = encode(peer.version, scope)
+            fields["participationStatus"] = encode(peer.participationStatus, scope)
+            fields["info"] = encode(peer.info, scope)
+            fields["flags"] = encode(peer.flags.rawValue, scope)
+            fields["restrictionInfo"] = encode(peer.restrictionInfo, scope)
+            fields["adminRights"] = encode(peer.adminRights, scope)
+            fields["bannedRights"] = encode(peer.bannedRights, scope)
+            fields["defaultBannedRights"] = encode(peer.defaultBannedRights, scope)
+            fields["usernames"] = encode(peer.usernames, scope)
+            fields["storiesHidden"] = encode(peer.storiesHidden, scope)
+            fields["nameColor"] = encode(peer.nameColor, scope)
+            fields["backgroundEmojiId"] = encode(peer.backgroundEmojiId, scope)
+            fields["profileColor"] = encode(peer.profileColor, scope)
+            fields["profileBackgroundEmojiId"] = encode(peer.profileBackgroundEmojiId, scope)
+            fields["emojiStatus"] = encode(peer.emojiStatus, scope)
+            fields["approximateBoostLevel"] = encode(peer.approximateBoostLevel, scope)
+            fields["subscriptionUntilDate"] = encode(peer.subscriptionUntilDate, scope)
+            fields["verificationIconFileId"] = encode(peer.verificationIconFileId, scope)
+            fields["sendPaidMessageStars"] = encode(peer.sendPaidMessageStars, scope)
+            fields["linkedMonoforumId"] = encode(peer.linkedMonoforumId, scope)
+            fields["linkedCommunityId"] = encode(peer.linkedCommunityId, scope)
+        case let .community(peer):
+            fields["kind"] = .string("community")
+            fields["title"] = encode(peer.title, scope)
+            fields["photo"] = encode(peer.photo, scope)
+            fields["creationDate"] = encode(peer.creationDate, scope)
+            fields["participationStatus"] = encode(peer.participationStatus, scope)
+            fields["flags"] = encode(peer.flags.rawValue, scope)
+            fields["collapsedInDialogs"] = encode(peer.collapsedInDialogs, scope)
+            fields["adminRights"] = encode(peer.adminRights, scope)
+            fields["defaultBannedRights"] = encode(peer.defaultBannedRights, scope)
+        case let .secretChat(peer):
+            fields["kind"] = .string("secretChat")
+            fields["regularPeerId"] = encode(peer.regularPeerId, scope)
+            fields["creationDate"] = encode(peer.creationDate, scope)
+            fields["role"] = encode(peer.role, scope)
+            fields["messageAutoremoveTimeout"] = encode(peer.messageAutoremoveTimeout, scope)
         }
         return scope.store(self, type: "EnginePeer", fields: fields)
     }
 
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> EnginePeer? {
-        // Only user peers expose editable names. Try the immutable form for
-        // other peer kinds so their original native representation is retained.
-        if let (original, fields) = scope.resolve(value, type: "EnginePeer", editable: ["firstName", "lastName"], as: EnginePeer.self),
-           case let .user(user) = original,
-           let firstValue = fields["firstName"], let firstName = (String?).fromPluginValue(firstValue),
-           let lastValue = fields["lastName"], let lastName = (String?).fromPluginValue(lastValue) {
-            if firstName == user.firstName && lastName == user.lastName { return original }
-            return .user(user.withUpdatedNames(firstName: firstName, lastName: lastName))
+        if let (original, _) = scope.resolve(value, type: "EnginePeer", editable: [], as: Self.self) { return original }
+        guard let snapshot = scope.originalFields(value, type: "EnginePeer") else { return nil }
+        let editable = Set(snapshot.keys).subtracting(["id", "kind"])
+        guard let (original, fields) = scope.resolve(value, type: "EnginePeer", editable: editable, as: Self.self) else { return nil }
+        switch original {
+        case let .user(peer):
+            guard let firstName = read(fields, "firstName", like: peer.firstName, scope),
+                  let lastName = read(fields, "lastName", like: peer.lastName, scope),
+                  let username = read(fields, "username", like: peer.username, scope),
+                  let phone = read(fields, "phone", like: peer.phone, scope),
+                  let photo = read(fields, "photo", like: peer.photo, scope),
+                  let botInfo = read(fields, "botInfo", like: peer.botInfo, scope),
+                  let restrictionInfo = read(fields, "restrictionInfo", like: peer.restrictionInfo, scope),
+                  let flags = read(fields, "flags", like: peer.flags.rawValue, scope),
+                  let emojiStatus = read(fields, "emojiStatus", like: peer.emojiStatus, scope),
+                  let usernames = read(fields, "usernames", like: peer.usernames, scope),
+                  let storiesHidden = read(fields, "storiesHidden", like: peer.storiesHidden, scope),
+                  let nameColor = read(fields, "nameColor", like: peer.nameColor, scope),
+                  let backgroundEmojiId = read(fields, "backgroundEmojiId", like: peer.backgroundEmojiId, scope),
+                  let profileColor = read(fields, "profileColor", like: peer.profileColor, scope),
+                  let profileBackgroundEmojiId = read(fields, "profileBackgroundEmojiId", like: peer.profileBackgroundEmojiId, scope),
+                  let subscriberCount = read(fields, "subscriberCount", like: peer.subscriberCount, scope),
+                  let verificationIconFileId = read(fields, "verificationIconFileId", like: peer.verificationIconFileId, scope),
+                  let linkedCommunityId = read(fields, "linkedCommunityId", like: peer.linkedCommunityId, scope) else { return nil }
+            return .user(TelegramUser(id: peer.id, accessHash: peer.accessHash, firstName: firstName, lastName: lastName, username: username, phone: phone, photo: photo, botInfo: botInfo, restrictionInfo: restrictionInfo, flags: .init(rawValue: flags), emojiStatus: emojiStatus, usernames: usernames, storiesHidden: storiesHidden, nameColor: nameColor, backgroundEmojiId: backgroundEmojiId, profileColor: profileColor, profileBackgroundEmojiId: profileBackgroundEmojiId, subscriberCount: subscriberCount, verificationIconFileId: verificationIconFileId, linkedCommunityId: linkedCommunityId))
+        case let .legacyGroup(peer):
+            guard let title = read(fields, "title", like: peer.title, scope),
+                  let photo = read(fields, "photo", like: peer.photo, scope),
+                  let participantCount = read(fields, "participantCount", like: peer.participantCount, scope),
+                  let role = read(fields, "role", like: peer.role, scope),
+                  let membership = read(fields, "membership", like: peer.membership, scope),
+                  let flags = read(fields, "flags", like: peer.flags.rawValue, scope),
+                  let defaultBannedRights = read(fields, "defaultBannedRights", like: peer.defaultBannedRights, scope),
+                  let migrationReference = read(fields, "migrationReference", like: peer.migrationReference, scope),
+                  let creationDate = read(fields, "creationDate", like: peer.creationDate, scope),
+                  let version = read(fields, "version", like: peer.version, scope) else { return nil }
+            return .legacyGroup(TelegramGroup(id: peer.id, title: title, photo: photo, participantCount: participantCount, role: role, membership: membership, flags: .init(rawValue: flags), defaultBannedRights: defaultBannedRights, migrationReference: migrationReference, creationDate: creationDate, version: version))
+        case let .channel(peer):
+            guard let title = read(fields, "title", like: peer.title, scope),
+                  let username = read(fields, "username", like: peer.username, scope),
+                  let photo = read(fields, "photo", like: peer.photo, scope),
+                  let creationDate = read(fields, "creationDate", like: peer.creationDate, scope),
+                  let version = read(fields, "version", like: peer.version, scope),
+                  let participationStatus = read(fields, "participationStatus", like: peer.participationStatus, scope),
+                  let info = read(fields, "info", like: peer.info, scope),
+                  let flags = read(fields, "flags", like: peer.flags.rawValue, scope),
+                  let restrictionInfo = read(fields, "restrictionInfo", like: peer.restrictionInfo, scope),
+                  let adminRights = read(fields, "adminRights", like: peer.adminRights, scope),
+                  let bannedRights = read(fields, "bannedRights", like: peer.bannedRights, scope),
+                  let defaultBannedRights = read(fields, "defaultBannedRights", like: peer.defaultBannedRights, scope),
+                  let usernames = read(fields, "usernames", like: peer.usernames, scope),
+                  let storiesHidden = read(fields, "storiesHidden", like: peer.storiesHidden, scope),
+                  let nameColor = read(fields, "nameColor", like: peer.nameColor, scope),
+                  let backgroundEmojiId = read(fields, "backgroundEmojiId", like: peer.backgroundEmojiId, scope),
+                  let profileColor = read(fields, "profileColor", like: peer.profileColor, scope),
+                  let profileBackgroundEmojiId = read(fields, "profileBackgroundEmojiId", like: peer.profileBackgroundEmojiId, scope),
+                  let emojiStatus = read(fields, "emojiStatus", like: peer.emojiStatus, scope),
+                  let approximateBoostLevel = read(fields, "approximateBoostLevel", like: peer.approximateBoostLevel, scope),
+                  let subscriptionUntilDate = read(fields, "subscriptionUntilDate", like: peer.subscriptionUntilDate, scope),
+                  let verificationIconFileId = read(fields, "verificationIconFileId", like: peer.verificationIconFileId, scope),
+                  let sendPaidMessageStars = read(fields, "sendPaidMessageStars", like: peer.sendPaidMessageStars, scope),
+                  let linkedMonoforumId = read(fields, "linkedMonoforumId", like: peer.linkedMonoforumId, scope),
+                  let linkedCommunityId = read(fields, "linkedCommunityId", like: peer.linkedCommunityId, scope) else { return nil }
+            return .channel(TelegramChannel(id: peer.id, accessHash: peer.accessHash, title: title, username: username, photo: photo, creationDate: creationDate, version: version, participationStatus: participationStatus, info: info, flags: .init(rawValue: flags), restrictionInfo: restrictionInfo, adminRights: adminRights, bannedRights: bannedRights, defaultBannedRights: defaultBannedRights, usernames: usernames, storiesHidden: storiesHidden, nameColor: nameColor, backgroundEmojiId: backgroundEmojiId, profileColor: profileColor, profileBackgroundEmojiId: profileBackgroundEmojiId, emojiStatus: emojiStatus, approximateBoostLevel: approximateBoostLevel, subscriptionUntilDate: subscriptionUntilDate, verificationIconFileId: verificationIconFileId, sendPaidMessageStars: sendPaidMessageStars, linkedMonoforumId: linkedMonoforumId, linkedCommunityId: linkedCommunityId))
+        case let .community(peer):
+            guard let title = read(fields, "title", like: peer.title, scope),
+                  let photo = read(fields, "photo", like: peer.photo, scope),
+                  let creationDate = read(fields, "creationDate", like: peer.creationDate, scope),
+                  let participationStatus = read(fields, "participationStatus", like: peer.participationStatus, scope),
+                  let flags = read(fields, "flags", like: peer.flags.rawValue, scope),
+                  let collapsedInDialogs = read(fields, "collapsedInDialogs", like: peer.collapsedInDialogs, scope),
+                  let adminRights = read(fields, "adminRights", like: peer.adminRights, scope),
+                  let defaultBannedRights = read(fields, "defaultBannedRights", like: peer.defaultBannedRights, scope) else { return nil }
+            return .community(TelegramCommunity(id: peer.id, accessHash: peer.accessHash, title: title, photo: photo, creationDate: creationDate, participationStatus: participationStatus, flags: .init(rawValue: flags), collapsedInDialogs: collapsedInDialogs, adminRights: adminRights, defaultBannedRights: defaultBannedRights))
+        case let .secretChat(peer):
+            guard let regularPeerId = read(fields, "regularPeerId", like: peer.regularPeerId, scope),
+                  let creationDate = read(fields, "creationDate", like: peer.creationDate, scope),
+                  let role = read(fields, "role", like: peer.role, scope),
+                  let messageAutoremoveTimeout = read(fields, "messageAutoremoveTimeout", like: peer.messageAutoremoveTimeout, scope) else { return nil }
+            return .secretChat(TelegramSecretChat(id: peer.id, creationDate: creationDate, regularPeerId: regularPeerId, accessHash: peer.accessHash, role: role, embeddedState: peer.embeddedState, messageAutoremoveTimeout: messageAutoremoveTimeout))
         }
-        return scope.resolve(value, type: "EnginePeer", editable: [], as: EnginePeer.self)?.0
+    }
+}
+
+private func encodeAttribute(_ attribute: EngineMessage.Attribute, _ scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+    var fields: [String: MellowsgramPluginNativeValue] = [:]
+    switch attribute {
+    case let value as ViewCountMessageAttribute:
+        fields = ["kind": .string("viewCount"), "count": value.count.pluginValue]
+    case let value as EditedMessageAttribute:
+        fields = ["kind": .string("edited"), "date": value.date.pluginValue, "isHidden": value.isHidden.pluginValue]
+    case let value as AuthorSignatureMessageAttribute:
+        fields = ["kind": .string("authorSignature"), "signature": value.signature.pluginValue]
+    case let value as EffectMessageAttribute:
+        fields = ["kind": .string("effect"), "id": value.id.pluginValue]
+    case let value as ConsumableContentMessageAttribute:
+        fields = ["kind": .string("consumable"), "consumed": value.consumed.pluginValue]
+    case let value as AutoremoveTimeoutMessageAttribute:
+        fields = ["kind": .string("autoremove")]
+        fields["timeout"] = encode(value.timeout, scope)
+        fields["countdownBeginTime"] = encode(value.countdownBeginTime, scope)
+    case let value as BoostCountMessageAttribute:
+        fields = ["kind": .string("boostCount")]
+        fields["count"] = encode(value.count, scope)
+    case let value as ConsumablePersonalMentionMessageAttribute:
+        fields = ["kind": .string("personalMention")]
+        fields["consumed"] = encode(value.consumed, scope)
+        fields["pending"] = encode(value.pending, scope)
+    case let value as DeferredCloudIdMessageAttribute:
+        fields = ["kind": .string("deferredCloudId")]
+        fields["id"] = encode(value.id, scope)
+        fields["pts"] = encode(value.pts, scope)
+    case let value as EmojiSearchQueryMessageAttribute:
+        fields = ["kind": .string("emojiSearchQuery")]
+        fields["query"] = encode(value.query, scope)
+    case let value as ForwardCountMessageAttribute:
+        fields = ["kind": .string("forwardCount")]
+        fields["count"] = encode(value.count, scope)
+    case let value as ForwardHideSendersNamesMessageAttribute:
+        fields = ["kind": .string("forwardHideNames")]
+        fields["hideNames"] = encode(value.hideNames, scope)
+        fields["hideCaptions"] = encode(value.hideCaptions, scope)
+    case let value as InlineBotMessageAttribute:
+        fields = ["kind": .string("inlineBot")]
+        fields["peerId"] = encode(value.peerId, scope)
+        fields["title"] = encode(value.title, scope)
+    case let value as InlineBusinessBotMessageAttribute:
+        fields = ["kind": .string("inlineBusinessBot")]
+        fields["peerId"] = encode(value.peerId, scope)
+        fields["title"] = encode(value.title, scope)
+    case let value as OutgoingScheduleInfoMessageAttribute:
+        fields = ["kind": .string("schedule")]
+        fields["scheduleTime"] = encode(value.scheduleTime, scope)
+        fields["repeatPeriod"] = encode(value.repeatPeriod, scope)
+    case let value as SendAsMessageAttribute:
+        fields = ["kind": .string("sendAs")]
+        fields["peerId"] = encode(value.peerId, scope)
+    case let value as SourceReferenceMessageAttribute:
+        fields = ["kind": .string("sourceReference")]
+        fields["messageId"] = encode(value.messageId, scope)
+    case let value as ReplyMessageAttribute:
+        fields = ["kind": .string("reply")]
+        fields["messageId"] = encode(value.messageId, scope)
+        fields["threadMessageId"] = encode(value.threadMessageId, scope)
+        fields["quote"] = encode(value.quote, scope)
+        fields["isQuote"] = encode(value.isQuote, scope)
+        fields["innerSubject"] = encode(value.innerSubject, scope)
+    case let value as ReplyThreadMessageAttribute:
+        fields = ["kind": .string("replyThread")]
+        fields["count"] = encode(value.count, scope)
+        fields["latestUsers"] = encode(value.latestUsers, scope)
+        fields["commentsPeerId"] = encode(value.commentsPeerId, scope)
+        fields["maxMessageId"] = encode(value.maxMessageId, scope)
+        fields["maxReadMessageId"] = encode(value.maxReadMessageId, scope)
+    case let value as TextEntitiesMessageAttribute:
+        fields = ["kind": .string("textEntities")]
+        fields["entities"] = encode(value.entities, scope)
+    case let value as WasScheduledMessageAttribute:
+        fields = ["kind": .string("wasScheduled")]
+        fields["approximateCompletionTime"] = encode(value.approximateCompletionTime, scope)
+    case let value as OutgoingChatContextResultMessageAttribute:
+        fields = ["kind": .string("outgoingContext")]
+        fields["queryId"] = encode(value.queryId, scope)
+        fields["id"] = encode(value.id, scope)
+        fields["hideVia"] = encode(value.hideVia, scope)
+        fields["webpageUrl"] = encode(value.webpageUrl, scope)
+    default:
+        fields = ["kind": .string(String(describing: type(of: attribute)))]
+    }
+    return scope.store(attribute, type: "MessageAttribute", fields: fields)
+}
+
+private func decodeAttribute(_ value: MellowsgramPluginNativeValue, _ scope: MellowsgramPluginSwiftObjectScope) -> EngineMessage.Attribute? {
+    guard let snapshot = scope.originalFields(value, type: "MessageAttribute") else { return nil }
+    let editable = Set(snapshot.keys).subtracting(["kind"])
+    guard let (original, fields) = scope.resolve(value, type: "MessageAttribute", editable: editable, as: Any.self) else { return nil }
+    switch original {
+    case is ViewCountMessageAttribute:
+        guard let count = read(fields, "count", like: Int(0), scope), count >= 0, count <= Int(Int32.max) else { return nil }
+        return ViewCountMessageAttribute(count: count)
+    case is EditedMessageAttribute:
+        guard let date = read(fields, "date", like: Int32(0), scope),
+              let hidden = read(fields, "isHidden", like: false, scope) else { return nil }
+        return EditedMessageAttribute(date: date, isHidden: hidden)
+    case is AuthorSignatureMessageAttribute:
+        guard let signature = read(fields, "signature", like: "", scope) else { return nil }
+        return AuthorSignatureMessageAttribute(signature: signature)
+    case is EffectMessageAttribute:
+        guard let id = read(fields, "id", like: Int64(0), scope) else { return nil }
+        return EffectMessageAttribute(id: id)
+    case is ConsumableContentMessageAttribute:
+        guard let consumed = read(fields, "consumed", like: false, scope) else { return nil }
+        return ConsumableContentMessageAttribute(consumed: consumed)
+    case let original as AutoremoveTimeoutMessageAttribute:
+        guard let timeout = read(fields, "timeout", like: original.timeout, scope),
+              let countdownBeginTime = read(fields, "countdownBeginTime", like: original.countdownBeginTime, scope) else { return nil }
+        return AutoremoveTimeoutMessageAttribute(timeout: timeout, countdownBeginTime: countdownBeginTime)
+    case let original as BoostCountMessageAttribute:
+        guard let count = read(fields, "count", like: original.count, scope) else { return nil }
+        return BoostCountMessageAttribute(count: count)
+    case let original as ConsumablePersonalMentionMessageAttribute:
+        guard let consumed = read(fields, "consumed", like: original.consumed, scope),
+              let pending = read(fields, "pending", like: original.pending, scope) else { return nil }
+        return ConsumablePersonalMentionMessageAttribute(consumed: consumed, pending: pending)
+    case let original as DeferredCloudIdMessageAttribute:
+        guard let id = read(fields, "id", like: original.id, scope),
+              let pts = read(fields, "pts", like: original.pts, scope) else { return nil }
+        return DeferredCloudIdMessageAttribute(id: id, pts: pts)
+    case let original as EmojiSearchQueryMessageAttribute:
+        guard let query = read(fields, "query", like: original.query, scope) else { return nil }
+        return EmojiSearchQueryMessageAttribute(query: query)
+    case let original as ForwardCountMessageAttribute:
+        guard let count = read(fields, "count", like: original.count, scope) else { return nil }
+        return ForwardCountMessageAttribute(count: count)
+    case let original as ForwardHideSendersNamesMessageAttribute:
+        guard let hideNames = read(fields, "hideNames", like: original.hideNames, scope),
+              let hideCaptions = read(fields, "hideCaptions", like: original.hideCaptions, scope) else { return nil }
+        return ForwardHideSendersNamesMessageAttribute(hideNames: hideNames, hideCaptions: hideCaptions)
+    case let original as InlineBotMessageAttribute:
+        guard let peerId = read(fields, "peerId", like: original.peerId, scope),
+              let title = read(fields, "title", like: original.title, scope) else { return nil }
+        return InlineBotMessageAttribute(peerId: peerId, title: title)
+    case let original as InlineBusinessBotMessageAttribute:
+        guard let peerId = read(fields, "peerId", like: original.peerId, scope),
+              let title = read(fields, "title", like: original.title, scope) else { return nil }
+        return InlineBusinessBotMessageAttribute(peerId: peerId, title: title)
+    case let original as OutgoingScheduleInfoMessageAttribute:
+        guard let scheduleTime = read(fields, "scheduleTime", like: original.scheduleTime, scope),
+              let repeatPeriod = read(fields, "repeatPeriod", like: original.repeatPeriod, scope) else { return nil }
+        return OutgoingScheduleInfoMessageAttribute(scheduleTime: scheduleTime, repeatPeriod: repeatPeriod)
+    case let original as SendAsMessageAttribute:
+        guard let peerId = read(fields, "peerId", like: original.peerId, scope) else { return nil }
+        return SendAsMessageAttribute(peerId: peerId)
+    case let original as SourceReferenceMessageAttribute:
+        guard let messageId = read(fields, "messageId", like: original.messageId, scope) else { return nil }
+        return SourceReferenceMessageAttribute(messageId: messageId)
+    case let original as ReplyMessageAttribute:
+        guard let messageId = read(fields, "messageId", like: original.messageId, scope),
+              let threadMessageId = read(fields, "threadMessageId", like: original.threadMessageId, scope),
+              let quote = read(fields, "quote", like: original.quote, scope),
+              let isQuote = read(fields, "isQuote", like: original.isQuote, scope),
+              let innerSubject = read(fields, "innerSubject", like: original.innerSubject, scope) else { return nil }
+        return ReplyMessageAttribute(messageId: messageId, threadMessageId: threadMessageId, quote: quote, isQuote: isQuote, innerSubject: innerSubject)
+    case let original as ReplyThreadMessageAttribute:
+        guard let count = read(fields, "count", like: original.count, scope),
+              let latestUsers = read(fields, "latestUsers", like: original.latestUsers, scope),
+              let commentsPeerId = read(fields, "commentsPeerId", like: original.commentsPeerId, scope),
+              let maxMessageId = read(fields, "maxMessageId", like: original.maxMessageId, scope),
+              let maxReadMessageId = read(fields, "maxReadMessageId", like: original.maxReadMessageId, scope) else { return nil }
+        return ReplyThreadMessageAttribute(count: count, latestUsers: latestUsers, commentsPeerId: commentsPeerId, maxMessageId: maxMessageId, maxReadMessageId: maxReadMessageId)
+    case let original as TextEntitiesMessageAttribute:
+        guard let entities = read(fields, "entities", like: original.entities, scope) else { return nil }
+        return TextEntitiesMessageAttribute(entities: entities)
+    case let original as WasScheduledMessageAttribute:
+        guard let approximateCompletionTime = read(fields, "approximateCompletionTime", like: original.approximateCompletionTime, scope) else { return nil }
+        return WasScheduledMessageAttribute(approximateCompletionTime: approximateCompletionTime)
+    case let original as OutgoingChatContextResultMessageAttribute:
+        guard let queryId = read(fields, "queryId", like: original.queryId, scope),
+              let id = read(fields, "id", like: original.id, scope),
+              let hideVia = read(fields, "hideVia", like: original.hideVia, scope),
+              let webpageUrl = read(fields, "webpageUrl", like: original.webpageUrl, scope) else { return nil }
+        return OutgoingChatContextResultMessageAttribute(queryId: queryId, id: id, hideVia: hideVia, webpageUrl: webpageUrl)
+    default:
+        return original as? EngineMessage.Attribute
+    }
+}
+
+extension TelegramCore.EngineMedia: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        var fields: [String: MellowsgramPluginNativeValue] = [:]
+        switch self {
+        case let .image(media):
+            fields["kind"] = .string("image")
+            fields["payload"] = encode(media, scope)
+        case let .file(media):
+            fields["kind"] = .string("file")
+            fields["payload"] = encode(media, scope)
+        case let .geo(media):
+            fields["kind"] = .string("geo")
+            fields["latitude"] = encode(media.latitude, scope)
+            fields["longitude"] = encode(media.longitude, scope)
+            fields["heading"] = encode(media.heading, scope)
+            fields["accuracyRadius"] = encode(media.accuracyRadius, scope)
+            fields["liveBroadcastingTimeout"] = encode(media.liveBroadcastingTimeout, scope)
+            fields["liveProximityNotificationRadius"] = encode(media.liveProximityNotificationRadius, scope)
+        case let .contact(media):
+            fields["kind"] = .string("contact")
+            fields["firstName"] = encode(media.firstName, scope)
+            fields["lastName"] = encode(media.lastName, scope)
+            fields["phoneNumber"] = encode(media.phoneNumber, scope)
+            fields["peerId"] = encode(media.peerId, scope)
+            fields["vCardData"] = encode(media.vCardData, scope)
+        case let .action(media):
+            fields["kind"] = .string("action")
+            fields["payload"] = encode(media, scope)
+        case let .dice(media):
+            fields["kind"] = .string("dice")
+            fields["emoji"] = encode(media.emoji, scope)
+            fields["tonAmount"] = encode(media.tonAmount, scope)
+            fields["value"] = encode(media.value, scope)
+        case let .expiredContent(media):
+            fields["kind"] = .string("expiredContent")
+            fields["payload"] = encode(media, scope)
+        case let .game(media):
+            fields["kind"] = .string("game")
+            fields["payload"] = encode(media, scope)
+        case let .invoice(media):
+            fields["kind"] = .string("invoice")
+            fields["payload"] = encode(media, scope)
+        case let .poll(media):
+            fields["kind"] = .string("poll")
+            fields["payload"] = encode(media, scope)
+        case let .unsupported(media):
+            fields["kind"] = .string("unsupported")
+            fields["payload"] = encode(media, scope)
+        case let .webFile(media):
+            fields["kind"] = .string("webFile")
+            fields["payload"] = encode(media, scope)
+        case let .webpage(media):
+            fields["kind"] = .string("webpage")
+            fields["payload"] = encode(media, scope)
+        case let .story(media):
+            fields["kind"] = .string("story")
+            fields["payload"] = encode(media, scope)
+        case let .giveaway(media):
+            fields["kind"] = .string("giveaway")
+            fields["payload"] = encode(media, scope)
+        case let .giveawayResults(media):
+            fields["kind"] = .string("giveawayResults")
+            fields["payload"] = encode(media, scope)
+        case let .paidContent(media):
+            fields["kind"] = .string("paidContent")
+            fields["payload"] = encode(media, scope)
+        case let .todo(media):
+            fields["kind"] = .string("todo")
+            fields["payload"] = encode(media, scope)
+        case let .liveStream(media):
+            fields["kind"] = .string("liveStream")
+            fields["payload"] = encode(media, scope)
+        case let .widget(media):
+            fields["kind"] = .string("widget")
+            fields["payload"] = encode(media, scope)
+        case let .custom(media):
+            fields["kind"] = .string("custom")
+            fields["payload"] = encode(media, scope)
+        }
+        return scope.store(self, type: "EngineMedia", fields: fields)
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> EngineMedia? {
+        if let (original, _) = scope.resolve(value, type: "EngineMedia", editable: [], as: Self.self) { return original }
+        guard let snapshot = scope.originalFields(value, type: "EngineMedia") else { return nil }
+        let editable = Set(snapshot.keys).subtracting(["kind"])
+        guard let (original, fields) = scope.resolve(value, type: "EngineMedia", editable: editable, as: Self.self) else { return nil }
+        switch original {
+        case let .image(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .image(payload)
+        case let .file(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .file(payload)
+        case let .geo(media):
+            guard let latitude = read(fields, "latitude", like: media.latitude, scope), latitude.isFinite, (-90.0...90.0).contains(latitude),
+                  let longitude = read(fields, "longitude", like: media.longitude, scope), longitude.isFinite, (-180.0...180.0).contains(longitude),
+                  let heading = read(fields, "heading", like: media.heading, scope),
+                  let accuracy = read(fields, "accuracyRadius", like: media.accuracyRadius, scope),
+                  let timeout = read(fields, "liveBroadcastingTimeout", like: media.liveBroadcastingTimeout, scope),
+                  let radius = read(fields, "liveProximityNotificationRadius", like: media.liveProximityNotificationRadius, scope) else { return nil }
+            return .geo(TelegramMediaMap(latitude: latitude, longitude: longitude, heading: heading, accuracyRadius: accuracy,
+                                         venue: media.venue, address: media.address, liveBroadcastingTimeout: timeout,
+                                         liveProximityNotificationRadius: radius))
+        case let .contact(media):
+            guard let first = read(fields, "firstName", like: media.firstName, scope),
+                  let last = read(fields, "lastName", like: media.lastName, scope),
+                  let phone = read(fields, "phoneNumber", like: media.phoneNumber, scope),
+                  let peerId = read(fields, "peerId", like: media.peerId, scope),
+                  let vCard = read(fields, "vCardData", like: media.vCardData, scope) else { return nil }
+            return .contact(TelegramMediaContact(firstName: first, lastName: last, phoneNumber: phone, peerId: peerId, vCardData: vCard))
+        case let .action(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .action(payload)
+        case let .dice(media):
+            guard let emoji = read(fields, "emoji", like: media.emoji, scope),
+                  let amount = read(fields, "tonAmount", like: media.tonAmount, scope),
+                  let number = read(fields, "value", like: media.value, scope) else { return nil }
+            return .dice(TelegramMediaDice(emoji: emoji, tonAmount: amount, value: number, gameOutcome: media.gameOutcome))
+        case let .expiredContent(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .expiredContent(payload)
+        case let .game(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .game(payload)
+        case let .invoice(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .invoice(payload)
+        case let .poll(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .poll(payload)
+        case let .unsupported(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .unsupported(payload)
+        case let .webFile(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .webFile(payload)
+        case let .webpage(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .webpage(payload)
+        case let .story(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .story(payload)
+        case let .giveaway(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .giveaway(payload)
+        case let .giveawayResults(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .giveawayResults(payload)
+        case let .paidContent(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .paidContent(payload)
+        case let .todo(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .todo(payload)
+        case let .liveStream(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .liveStream(payload)
+        case let .widget(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .widget(payload)
+        case let .custom(media):
+            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
+            return .custom(payload)
+        }
+    }
+}
+
+// Postbox-backed Codable types can contain binary archives. Rebuild files and
+// quotes from typed fields instead of accepting arbitrary serialized archives.
+extension TelegramMediaFile: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        scope.store(self, type: "TelegramMediaFile", fields: [
+            "mimeType": encode(self.mimeType, scope), "size": encode(self.size, scope),
+            "attributes": encode(self.attributes, scope), "previewRepresentations": encode(self.previewRepresentations, scope),
+            "videoThumbnails": encode(self.videoThumbnails, scope), "videoCover": encode(self.videoCover, scope),
+            "immediateThumbnailData": encode(self.immediateThumbnailData, scope),
+            "alternativeRepresentations": encode(self.alternativeRepresentations, scope)
+        ])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> TelegramMediaFile? {
+        if let (original, _) = scope.resolve(value, type: "TelegramMediaFile", editable: [], as: TelegramMediaFile.self) { return original }
+        let editable: Set<String> = ["mimeType", "size", "attributes", "previewRepresentations", "videoThumbnails", "videoCover", "immediateThumbnailData", "alternativeRepresentations"]
+        guard let (original, fields) = scope.resolve(value, type: "TelegramMediaFile", editable: editable, as: TelegramMediaFile.self),
+              let mime = read(fields, "mimeType", like: original.mimeType, scope),
+              let size = read(fields, "size", like: original.size, scope), size.map({ $0 >= 0 }) ?? true,
+              let attributes = read(fields, "attributes", like: original.attributes, scope),
+              let previews = read(fields, "previewRepresentations", like: original.previewRepresentations, scope),
+              let thumbnails = read(fields, "videoThumbnails", like: original.videoThumbnails, scope),
+              let cover = read(fields, "videoCover", like: original.videoCover, scope),
+              let thumbnailData = read(fields, "immediateThumbnailData", like: original.immediateThumbnailData, scope),
+              let alternatives = read(fields, "alternativeRepresentations", like: original.alternativeRepresentations, scope) else { return nil }
+        return TelegramMediaFile(fileId: original.fileId, partialReference: original.partialReference, resource: original.resource,
+            previewRepresentations: previews, videoThumbnails: thumbnails, videoCover: cover,
+            immediateThumbnailData: thumbnailData, mimeType: mime, size: size, attributes: attributes,
+            alternativeRepresentations: alternatives)
+    }
+}
+
+extension EngineMessageReplyQuote: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        scope.store(self, type: "EngineMessageReplyQuote", fields: [
+            "text": encode(self.text, scope), "offset": encode(self.offset, scope), "entities": encode(self.entities, scope),
+            "media": encode(self.media, scope), "richText": encode(self.richText, scope)
+        ])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> EngineMessageReplyQuote? {
+        if let (original, _) = scope.resolve(value, type: "EngineMessageReplyQuote", editable: [], as: EngineMessageReplyQuote.self) { return original }
+        let editable: Set<String> = ["text", "offset", "entities", "media", "richText"]
+        guard let (original, fields) = scope.resolve(value, type: "EngineMessageReplyQuote", editable: editable, as: EngineMessageReplyQuote.self),
+              let text = read(fields, "text", like: original.text, scope),
+              let offset = read(fields, "offset", like: original.offset, scope),
+              let entities = read(fields, "entities", like: original.entities, scope),
+              let media = read(fields, "media", like: original.media, scope),
+              let richText = read(fields, "richText", like: original.richText, scope) else { return nil }
+        return EngineMessageReplyQuote(text: text, offset: offset, entities: entities, media: media, richText: richText)
+    }
+}
+
+extension EngineRenderedPeer: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        scope.store(self, type: "EngineRenderedPeer", fields: [
+            "peerId": encode(self.peerId, scope), "peers": encode(Array(self.peers.values), scope),
+            "associatedMedia": encode(self.associatedMedia, scope)
+        ])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> EngineRenderedPeer? {
+        if let (original, _) = scope.resolve(value, type: "EngineRenderedPeer", editable: [], as: EngineRenderedPeer.self) { return original }
+        guard let (original, fields) = scope.resolve(value, type: "EngineRenderedPeer", editable: ["peerId", "peers", "associatedMedia"], as: EngineRenderedPeer.self),
+              let peerId = read(fields, "peerId", like: original.peerId, scope),
+              let peers = read(fields, "peers", like: Array(original.peers.values), scope),
+              let media = read(fields, "associatedMedia", like: original.associatedMedia, scope) else { return nil }
+        var mapped: [EnginePeer.Id: EnginePeer] = [:]
+        for peer in peers { mapped[peer.id] = peer }
+        guard mapped[peerId] != nil else { return nil }
+        return EngineRenderedPeer(peerId: peerId, peers: mapped, associatedMedia: media)
+    }
+}
+
+extension UserPresenceStatus: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        switch self {
+        case .none: return .dictionary(["$type": .string("UserPresenceStatus"), "kind": .string("none")])
+        case let .present(until): return .dictionary(["$type": .string("UserPresenceStatus"), "kind": .string("present"), "until": until.pluginValue])
+        case let .recently(hidden): return .dictionary(["$type": .string("UserPresenceStatus"), "kind": .string("recently"), "isHidden": hidden.pluginValue])
+        case let .lastWeek(hidden): return .dictionary(["$type": .string("UserPresenceStatus"), "kind": .string("lastWeek"), "isHidden": hidden.pluginValue])
+        case let .lastMonth(hidden): return .dictionary(["$type": .string("UserPresenceStatus"), "kind": .string("lastMonth"), "isHidden": hidden.pluginValue])
+        }
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
+        guard case let .dictionary(fields) = value, fields["$type"] == .string("UserPresenceStatus"),
+              case let .string(kind)? = fields["kind"] else { return nil }
+        if kind == "none", fields.count == 2 { return .none }
+        guard fields.count == 3 else { return nil }
+        if kind == "present", let field = fields["until"], let until = Int32.fromPluginValue(field) { return .present(until: until) }
+        guard let field = fields["isHidden"], let hidden = Bool.fromPluginValue(field) else { return nil }
+        switch kind {
+        case "recently": return .recently(isHidden: hidden)
+        case "lastWeek": return .lastWeek(isHidden: hidden)
+        case "lastMonth": return .lastMonth(isHidden: hidden)
+        default: return nil
+        }
+    }
+}
+
+extension TelegramUserPresence: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        .dictionary(["$type": .string("TelegramUserPresence"), "status": encode(self.status, scope), "lastActivity": self.lastActivity.pluginValue])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> TelegramUserPresence? {
+        guard case let .dictionary(fields) = value, fields.count == 3, fields["$type"] == .string("TelegramUserPresence"),
+              let status = read(fields, "status", like: UserPresenceStatus.none, scope),
+              let activity = read(fields, "lastActivity", like: Int32(0), scope) else { return nil }
+        return TelegramUserPresence(status: status, lastActivity: activity)
+    }
+}
+
+extension EnginePeer.Presence: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        let status: UserPresenceStatus
+        switch self.status {
+        case let .present(until): status = .present(until: until)
+        case let .recently(hidden): status = .recently(isHidden: hidden)
+        case let .lastWeek(hidden): status = .lastWeek(isHidden: hidden)
+        case let .lastMonth(hidden): status = .lastMonth(isHidden: hidden)
+        case .longTimeAgo: status = .none
+        }
+        return .dictionary(["$type": .string("EnginePeerPresence"), "status": encode(status, scope), "lastActivity": self.lastActivity.pluginValue])
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
+        guard case let .dictionary(fields) = value, fields.count == 3, fields["$type"] == .string("EnginePeerPresence"),
+              let status = read(fields, "status", like: UserPresenceStatus.none, scope),
+              let activity = read(fields, "lastActivity", like: Int32(0), scope) else { return nil }
+        let result: Status
+        switch status {
+        case let .present(until): result = .present(until: until)
+        case let .recently(hidden): result = .recently(isHidden: hidden)
+        case let .lastWeek(hidden): result = .lastWeek(isHidden: hidden)
+        case let .lastMonth(hidden): result = .lastMonth(isHidden: hidden)
+        case .none: result = .longTimeAgo
+        }
+        return Self(status: result, lastActivity: activity)
     }
 }

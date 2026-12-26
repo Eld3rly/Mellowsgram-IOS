@@ -95,6 +95,19 @@ private func supportedType(_ source: String) -> Bool {
     return objectTypes.contains(type) || ["String", "Bool", "Int", "Int32", "Int64", "UInt", "UInt32", "UInt64", "Double", "Float", "Data"].contains(type)
 }
 
+// Only concrete value spellings are sent to the dynamic bridge. Closures,
+// existentials, pointers and metatypes stay on the original Swift path.
+private func dynamicType(_ source: String, genericNames: Set<String>) -> Bool {
+    guard !source.contains("any "), !source.contains("some "), !source.contains("@"), !source.contains("->"), !source.contains("&"), !source.contains("~") else { return false }
+    let type = normalizedType(source)
+    guard !type.isEmpty, type.count <= 256,
+          type.range(of: #"^[A-Za-z_][A-Za-z0-9_.,<>\[\]?:]*$"#, options: .regularExpression) != nil ||
+            (type.hasPrefix("[") && type.hasSuffix("]") && type.range(of: #"^[A-Za-z0-9_.,<>\[\]?:]+$"#, options: .regularExpression) != nil) else { return false }
+    let tokens = type.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "_" }).map(String.init)
+    let forbidden: Set<String> = ["Any", "AnyObject", "Self", "Void", "Never", "Type", "Protocol", "OpaquePointer", "Unmanaged", "Selector", "UnsafePointer", "UnsafeMutablePointer", "UnsafeRawPointer", "UnsafeMutableRawPointer", "UnsafeBufferPointer", "UnsafeMutableBufferPointer", "UnsafeRawBufferPointer", "UnsafeMutableRawBufferPointer"]
+    return !tokens.contains(where: { forbidden.contains($0) || genericNames.contains($0) || $0.hasPrefix("Unsafe") })
+}
+
 private func containsObjectType(_ source: String) -> Bool {
     let type = normalizedType(source)
     if type.hasSuffix("?") { return containsObjectType(String(type.dropLast())) }
@@ -148,11 +161,13 @@ private func convertRawMessage(_ source: String, expression: String, toBridge: B
 }
 
 private func encodeExpression(_ type: String, _ expression: String) -> String {
+    if !supportedType(type) { return "MellowsgramPluginSwiftDynamic.encode(\(expression), in: __mgScope)" }
     let value = convertRawMessage(type, expression: expression, toBridge: true)
     return "(\(value)).pluginValue(in: __mgScope)"
 }
 
 private func decodeExpression(_ type: String, _ expression: String) -> String {
+    if !supportedType(type) { return "MellowsgramPluginSwiftDynamic.decode((\(type)).self, from: \(expression), in: __mgScope)" }
     let converted = convertRawMessage(type, expression: "__mgDecodedValue", toBridge: false)
     if converted == "__mgDecodedValue" {
         return "(\(type)).fromPluginValue(\(expression), in: __mgScope)"
@@ -215,6 +230,7 @@ private final class Instrumenter: SyntaxVisitor {
             return .skipChildren
         }
         let parameters = Array(node.signature.parameterClause.parameters)
+        let genericNames = Set(node.genericParameterClause?.parameters.map { $0.name.text } ?? [])
         var locals: [String] = []
         var labels: [String] = []
         var types: [String] = []
@@ -237,12 +253,12 @@ private final class Instrumenter: SyntaxVisitor {
             labels.append(label)
             types.append(type)
             inouts.append(inoutParameter)
-            mutable.append(supportedType(type))
+            mutable.append(supportedType(type) || dynamicType(type, genericNames: genericNames))
         }
         let result = node.signature.returnClause?.type.trimmedDescription ?? "Void"
         guard result != "Never", !result.contains("some ") else { return .skipChildren }
         let isVoid = result == "Void" || result == "()"
-        let canReplaceResult = isVoid || supportedType(result)
+        let canReplaceResult = isVoid || supportedType(result) || dynamicType(result, genericNames: genericNames)
         if (types + [result]).contains(where: { convertRawMessage($0, expression: "__mgElement", toBridge: true) != "__mgElement" }) {
             needsCoreImport = true
         }
@@ -328,7 +344,7 @@ private final class Instrumenter: SyntaxVisitor {
         private \(modifiers.contains("static") ? "static " : "")func \(helper)\(generic)\(node.signature.trimmedDescription) \(whereClause) \(bodyText)
         """
         edits.append(Edit(start: body.positionAfterSkippingLeadingTrivia.utf8Offset, end: body.endPositionBeforeTrailingTrivia.utf8Offset, text: wrapper))
-        descriptors.append(Descriptor(className: owner, selector: selector, arguments: types, argumentLabels: labels, result: result, mutableArguments: mutable, canReplaceResult: canReplaceResult, requiresMessageRead: (types + [result]).contains(where: containsObjectType)))
+        descriptors.append(Descriptor(className: owner, selector: selector, arguments: types, argumentLabels: labels, result: result, mutableArguments: mutable, canReplaceResult: canReplaceResult, requiresMessageRead: (types + [result]).contains(where: { containsObjectType($0) || (!supportedType($0) && dynamicType($0, genericNames: genericNames)) })))
         skipped -= 1
         return .skipChildren
     }

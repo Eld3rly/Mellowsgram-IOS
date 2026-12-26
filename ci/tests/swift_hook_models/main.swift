@@ -33,6 +33,33 @@ let snapshot = message.pluginValue(in: scope)
 let changed = edited(snapshot, key: "text", replacement: .string("New"))
 let decoded = EngineMessage.fromPluginValue(changed, in: scope)
 precondition(decoded?.text == "New" && decoded?.id == id && decoded?.timestamp == 100)
-precondition(EngineMessage.fromPluginValue(edited(changed, key: "timestamp", replacement: .number(1)), in: scope) == nil)
+precondition(EngineMessage.fromPluginValue(edited(changed, key: "timestamp", replacement: .number(1)), in: scope)?.timestamp == 1)
+precondition(EngineMessage.fromPluginValue(edited(changed, key: "id", replacement: .null), in: scope) == nil)
+let authorSnapshot = peer.pluginValue(in: scope)
+let updatedAuthor = edited(authorSnapshot, key: "username", replacement: .string("newname"))
+let updatedMessage = EngineMessage.fromPluginValue(edited(changed, key: "author", replacement: updatedAuthor), in: scope)
+if case let .user(updatedUser)? = updatedMessage?.author {
+    precondition(updatedUser.username == "newname")
+} else { fatalError("Expected updated author") }
+let channel = EnginePeer.channel(TelegramChannel(id: PeerId(456), title: "Old"))
+let updatedChannel = EnginePeer.fromPluginValue(edited(channel.pluginValue(in: scope), key: "title", replacement: .string("New")), in: scope)
+if case let .channel(value)? = updatedChannel {
+    precondition(value.title == "New" && value.id == PeerId(456))
+} else { fatalError("Expected channel") }
+let contact = EngineMedia.contact(TelegramMediaContact(firstName: "A", lastName: "B", phoneNumber: "123", peerId: nil, vCardData: nil))
+let updatedContact = EngineMedia.fromPluginValue(edited(contact.pluginValue(in: scope), key: "phoneNumber", replacement: .string("456")), in: scope)
+if case let .contact(value)? = updatedContact { precondition(value.phoneNumber == "456") }
+else { fatalError("Expected contact") }
+let attribute = ViewCountMessageAttribute(count: 2)
+let withAttribute = EngineMessage(stableId: 1, stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil,
+    groupInfo: nil, threadId: nil, timestamp: 100, flags: .init(rawValue: 0), tags: .init(rawValue: 0),
+    globalTags: .init(rawValue: 0), localTags: .init(rawValue: 0), customTags: [], forwardInfo: nil,
+    author: peer, text: "Old", attributes: [attribute], media: [contact], peers: [peerId: peer],
+    associatedMessages: [:], associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+guard case let .dictionary(messageFields) = withAttribute.pluginValue(in: scope),
+      case let .array(attributes)? = messageFields["attributes"] else { fatalError("Expected attributes") }
+let changedAttributes: MellowsgramPluginNativeValue = .array([edited(attributes[0], key: "count", replacement: .number(10))])
+let changedAttributeMessage = EngineMessage.fromPluginValue(edited(.dictionary(messageFields), key: "attributes", replacement: changedAttributes), in: scope)
+precondition((changedAttributeMessage?.attributes.first as? ViewCountMessageAttribute)?.count == 10)
 scope.close()
 precondition(EngineMessage.fromPluginValue(changed, in: scope) == nil)

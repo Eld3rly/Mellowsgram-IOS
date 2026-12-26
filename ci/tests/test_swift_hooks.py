@@ -10,6 +10,12 @@ import tempfile
 
 FIXTURE = """
 enum FixtureError: Error { case failed }
+struct FixtureOptions: Codable, Equatable {
+    var title: String
+    var count: Int64
+    var enabled: Bool
+}
+final class OpaqueFixture { let value: Int = 7 }
 struct Message {
     let id: Int
     let text: String
@@ -47,6 +53,9 @@ final class Fixture: Base {
     func genericSpelling(_ input: Dictionary<String, Array<Optional<EngineMessage>>>) -> Optional<EngineMessage> { input["x"]?.first ?? nil }
     func update(_ input: inout EngineMessage) { input = EngineMessage(id: input.id, text: input.text + "!") }
     func failingMessage() throws -> EngineMessage? { throw FixtureError.failed }
+    func options(_ value: FixtureOptions) -> FixtureOptions { value }
+    func optionList(_ value: [FixtureOptions?]) -> [FixtureOptions?] { value }
+    func opaque(_ value: OpaqueFixture) -> OpaqueFixture { value }
     func generic<T>(_ value: T) -> T { value }
     override func value(_ input: Int) -> Int { super.value(input) + 1 }
 }
@@ -135,6 +144,39 @@ precondition(EngineMessage.fromPluginValue(edited, in: otherScope) == nil)
 scope.close()
 precondition(EngineMessage.fromPluginValue(edited, in: scope) == nil)
 otherScope.close()
+
+// Concrete Codable values can be edited without a dedicated adapter.
+let optionsEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("options__") }!
+precondition(optionsEntry.canReplaceResult && optionsEntry.mutableArguments == [true])
+let optionsToken = registry.register(pluginId: "a", className: owner, selector: optionsEntry.selector, phase: .before) { context in
+    guard case let .dictionary(snapshot) = context.arguments[0],
+          case let .dictionary(projection)? = snapshot["value"] else { return .unchanged }
+    var changed = projection
+    changed["title"] = .string("changed")
+    return .arguments([edit(context.arguments[0], "value", .dictionary(changed))])
+}
+let options = FixtureOptions(title: "old", count: Int64.max, enabled: true)
+let changedOptions = fixture.options(options)
+precondition(changedOptions.title == "changed" && changedOptions.count == Int64.max && changedOptions.enabled)
+registry.remove(optionsToken)
+let listEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("optionList__") }!
+precondition(listEntry.canReplaceResult && listEntry.mutableArguments == [true])
+let listToken = registry.register(pluginId: "a", className: owner, selector: listEntry.selector, phase: .after) { _ in .unchanged }
+precondition(fixture.optionList([options, nil]) == [options, nil])
+registry.remove(listToken)
+let opaqueEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("opaque__") }!
+let opaque = OpaqueFixture()
+let opaqueToken = registry.register(pluginId: "a", className: owner, selector: opaqueEntry.selector, phase: .after) { _ in .unchanged }
+precondition(fixture.opaque(opaque) === opaque)
+registry.remove(opaqueToken)
+let dynamicScope = MellowsgramPluginSwiftObjectScope()
+let projected = MellowsgramPluginSwiftDynamic.encode(options, in: dynamicScope)
+precondition(MellowsgramPluginSwiftDynamic.decode(FixtureOptions.self, from: projected, in: dynamicScope) == options)
+precondition(MellowsgramPluginSwiftDynamic.decode(FixtureOptions.self, from: edit(projected, "$ref", .string("forged")), in: dynamicScope) == nil)
+let opaqueValue = MellowsgramPluginSwiftDynamic.encode(opaque, in: dynamicScope)
+precondition(MellowsgramPluginSwiftDynamic.decode(OpaqueFixture.self, from: opaqueValue, in: dynamicScope) === opaque)
+dynamicScope.close()
+precondition(MellowsgramPluginSwiftDynamic.decode(OpaqueFixture.self, from: opaqueValue, in: dynamicScope) == nil)
 
 let messageEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("message__") }!
 precondition(messageEntry.canReplaceResult && messageEntry.mutableArguments == [true] && messageEntry.requiresMessageRead && messageEntry.argumentLabels == ["_"])
@@ -231,7 +273,7 @@ def main():
             # Use the production hook registry and value enum without the
             # Objective-C/JavaScriptCore-only broker on Linux.
             native = (plugin / "PluginNative.swift").read_text()
-            value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginNativeError:")]
+            value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginValueCodec:")]
             registry = native[native.index("public enum MellowsgramPluginHookPhase:"):native.index("public final class MellowsgramPluginNativeBroker")]
             portable = temp / "PluginHookCore.swift"
             portable.write_text("import Foundation\n" + value + registry)
@@ -241,7 +283,7 @@ def main():
             native_source = plugin / "PluginNative.swift"
             flags = ["-sdk", os.environ["MELLOWGRAM_HOST_SDK"], "-target", "arm64-apple-macosx15.0", "-framework", "JavaScriptCore"]
         subprocess.run(
-            [swiftc, *flags, str(native_source), str(plugin / "PluginSwiftHooks.swift"),
+            [swiftc, *flags, str(native_source), str(plugin / "PluginSwiftHooks.swift"), str(plugin / "PluginSwiftDynamicValues.swift"),
              str(fixture), str(catalog), str(main_file), "-o", str(executable)],
             check=True,
         )

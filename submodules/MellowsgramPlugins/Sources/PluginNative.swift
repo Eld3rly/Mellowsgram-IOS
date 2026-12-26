@@ -40,7 +40,7 @@ public enum MellowsgramPluginValueCodec {
     }
 
     public static func decode(_ value: Any, depth: Int = 0) throws -> MellowsgramPluginNativeValue {
-        guard depth <= 8 else { throw MellowsgramPluginNativeError.unsupportedValue }
+        guard depth <= 24 else { throw MellowsgramPluginNativeError.unsupportedValue }
         if value is NSNull { return .null }
         if let value = value as? NSNumber {
             if CFGetTypeID(value) == CFBooleanGetTypeID() { return .boolean(value.boolValue) }

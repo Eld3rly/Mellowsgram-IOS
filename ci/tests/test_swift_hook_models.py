@@ -15,13 +15,13 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
         native = (plugins / "PluginNative.swift").read_text()
-        value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginNativeError:")]
+        value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginValueCodec:")]
         registry = native[native.index("public enum MellowsgramPluginHookPhase:"):native.index("public final class MellowsgramPluginNativeBroker")]
         core = temp / "PluginHookCore.swift"
         core.write_text("import Foundation\n" + value + registry)
         for name, sources in [
             ("TelegramCore", [models / "TelegramCore.swift"]),
-            ("MellowsgramPlugins", [core, plugins / "PluginSwiftHooks.swift"]),
+            ("MellowsgramPlugins", [core, plugins / "PluginSwiftHooks.swift", plugins / "PluginSwiftDynamicValues.swift"]),
         ]:
             subprocess.run(
                 [swiftc, "-emit-module", "-emit-library", "-module-name", name,

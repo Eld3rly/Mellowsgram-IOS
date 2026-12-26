@@ -53,6 +53,15 @@ public final class MellowsgramPluginSwiftObjectScope {
         return .dictionary(snapshot)
     }
 
+    public func originalFields(_ value: MellowsgramPluginNativeValue, type: String) -> [String: MellowsgramPluginNativeValue]? {
+        guard case let .dictionary(snapshot) = value, snapshot["$type"] == .string(type),
+              case let .string(ref)? = snapshot["$ref"] else { return nil }
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard let entry = self.entries[ref], entry.type == type else { return nil }
+        return entry.fields
+    }
+
     public func resolve<T>(_ value: MellowsgramPluginNativeValue, type: String, editable: Set<String>, as: T.Type) -> (T, [String: MellowsgramPluginNativeValue])? {
         guard case let .dictionary(snapshot) = value,
               snapshot["$type"] == .string(type),
