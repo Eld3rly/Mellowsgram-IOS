@@ -15,9 +15,11 @@ private struct Descriptor {
     let className: String
     let selector: String
     let arguments: [String]
+    let argumentLabels: [String]
     let result: String
     let mutableArguments: [Bool]
     let canReplaceResult: Bool
+    let requiresMessageRead: Bool
 }
 
 private func stableHash(_ text: String) -> String {
@@ -38,8 +40,8 @@ private func dictionaryParts(_ value: String) -> (String, String)? {
     var depth = 0
     for index in value.indices {
         switch value[index] {
-        case "[": depth += 1
-        case "]": depth -= 1
+        case "[", "<", "(": depth += 1
+        case "]", ">", ")": depth -= 1
         case ":" where depth == 0:
             return (String(value[..<index]), String(value[value.index(after: index)...]))
         default: break
@@ -48,8 +50,40 @@ private func dictionaryParts(_ value: String) -> (String, String)? {
     return nil
 }
 
-private func supportedType(_ source: String) -> Bool {
+// Normalize the standard generic spellings as well as ? and [] for catalog
+// classification. The generated Swift retains the original type spelling.
+private func normalizedType(_ source: String) -> String {
     let type = source.filter { !$0.isWhitespace }
+    if type.hasSuffix("?") { return normalizedType(String(type.dropLast())) + "?" }
+    if type.hasPrefix("["), type.hasSuffix("]") {
+        let inner = String(type.dropFirst().dropLast())
+        if let (key, value) = dictionaryParts(inner) { return "[" + key + ":" + normalizedType(value) + "]" }
+        return "[" + normalizedType(inner) + "]"
+    }
+    for prefix in ["Optional<", "Swift.Optional<", "Array<", "Swift.Array<", "Dictionary<", "Swift.Dictionary<"] {
+        guard type.hasPrefix(prefix), type.hasSuffix(">") else { continue }
+        let inner = String(type.dropFirst(prefix.count).dropLast())
+        if prefix.contains("Optional") { return normalizedType(inner) + "?" }
+        if prefix.contains("Array") { return "[" + normalizedType(inner) + "]" }
+        // A dictionary's key is String for the supported bridge.
+        guard inner.hasPrefix("String,") else { return type }
+        return "[String:" + normalizedType(String(inner.dropFirst(7))) + "]"
+    }
+    return type
+}
+
+// These types have explicit, statically typed adapters in TelegramUI. Aliases
+// resolve to the same conformances. No Swift ABI or memory inspection is used.
+private let objectTypes: Set<String> = [
+    "Message", "Postbox.Message", "EngineMessage", "TelegramCore.EngineMessage",
+    "MessageId", "Postbox.MessageId", "EngineMessage.Id",
+    "MessageIndex", "Postbox.MessageIndex", "EngineMessage.Index",
+    "PeerId", "Postbox.PeerId", "EnginePeer.Id",
+    "EnginePeer", "TelegramCore.EnginePeer"
+]
+
+private func supportedType(_ source: String) -> Bool {
+    let type = normalizedType(source)
     if type.hasSuffix("?") { return supportedType(String(type.dropLast())) }
     if type.hasPrefix("["), type.hasSuffix("]") {
         let inner = String(type.dropFirst().dropLast())
@@ -58,7 +92,18 @@ private func supportedType(_ source: String) -> Bool {
         }
         return supportedType(inner)
     }
-    return ["String", "Bool", "Int", "Int32", "Int64", "UInt", "UInt32", "UInt64", "Double", "Float", "Data"].contains(type)
+    return objectTypes.contains(type) || ["String", "Bool", "Int", "Int32", "Int64", "UInt", "UInt32", "UInt64", "Double", "Float", "Data"].contains(type)
+}
+
+private func containsObjectType(_ source: String) -> Bool {
+    let type = normalizedType(source)
+    if type.hasSuffix("?") { return containsObjectType(String(type.dropLast())) }
+    if type.hasPrefix("["), type.hasSuffix("]") {
+        let inner = String(type.dropFirst().dropLast())
+        if let (_, value) = dictionaryParts(inner) { return containsObjectType(value) }
+        return containsObjectType(inner)
+    }
+    return objectTypes.contains(type)
 }
 
 private func quoted(_ value: String) -> String {
@@ -158,9 +203,9 @@ private final class Instrumenter: SyntaxVisitor {
             }.joined(separator: ", ")
             return "self.\(helper)(\(args))"
         }
-        let encoded = parameters.indices.map { mutable[$0] ? "\(locals[$0]).pluginValue" : ".null" }.joined(separator: ", ")
+        let encoded = parameters.indices.map { mutable[$0] ? "\(locals[$0]).pluginValue(in: __mgScope)" : ".null" }.joined(separator: ", ")
         let names = parameters.indices.map { mutable[$0] ? "__mgArg\($0)" : locals[$0] }
-        let afterArgs = parameters.indices.map { mutable[$0] ? "\(names[$0]).pluginValue" : ".null" }.joined(separator: ", ")
+        let afterArgs = parameters.indices.map { mutable[$0] ? "\(names[$0]).pluginValue(in: __mgScope)" : ".null" }.joined(separator: ", ")
         let prefix = (throwsSpecifier != nil ? "try " : "") + (asyncSpecifier != nil ? "await " : "")
         var decode = ""
         for index in parameters.indices where mutable[index] {
@@ -168,7 +213,7 @@ private final class Instrumenter: SyntaxVisitor {
             let local = locals[index]
             decode += """
                 var \(name): \(types[index]) = \(local)
-                if __mgState.arguments.indices.contains(\(index)), let __mgDecoded = (\(types[index])).fromPluginValue(__mgState.arguments[\(index)]) {
+                if __mgState.arguments.indices.contains(\(index)), let __mgDecoded = (\(types[index])).fromPluginValue(__mgState.arguments[\(index)], in: __mgScope) {
                     \(name) = __mgDecoded
                 }
             """
@@ -191,15 +236,15 @@ private final class Instrumenter: SyntaxVisitor {
             """
         } else if canReplaceResult {
             replacement = """
-                if let __mgReplacement = __mgState.replacement, let __mgValue = (\(result)).fromPluginValue(__mgReplacement) {
-                    let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue\(finishArguments))
-                    return (\(result)).fromPluginValue(__mgFinal) ?? __mgValue
+                if let __mgReplacement = __mgState.replacement, let __mgValue = (\(result)).fromPluginValue(__mgReplacement, in: __mgScope) {
+                    let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue(in: __mgScope)\(finishArguments))
+                    return (\(result)).fromPluginValue(__mgFinal, in: __mgScope) ?? __mgValue
                 }
             """
             finish = """
                 let __mgValue: \(result) = \(prefix)\(call(names))
-                let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue\(finishArguments))
-                return (\(result)).fromPluginValue(__mgFinal) ?? __mgValue
+                let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue(in: __mgScope)\(finishArguments))
+                return (\(result)).fromPluginValue(__mgFinal, in: __mgScope) ?? __mgValue
             """
         } else {
             replacement = ""
@@ -214,6 +259,8 @@ private final class Instrumenter: SyntaxVisitor {
             guard MellowsgramPluginHookRegistry.shared.hasHooks(className: \(quoted(owner)), selector: \(quoted(selector))) else {
                 return \(prefix)\(call(locals))
             }
+            let __mgScope = MellowsgramPluginSwiftObjectScope()
+            defer { __mgScope.close() }
             let __mgState = MellowsgramPluginHookRegistry.shared.begin(className: \(quoted(owner)), selector: \(quoted(selector)), arguments: [\(encoded)])
             \(decode)
             \(replacement)
@@ -223,7 +270,7 @@ private final class Instrumenter: SyntaxVisitor {
         private \(modifiers.contains("static") ? "static " : "")func \(helper)\(generic)\(node.signature.trimmedDescription) \(whereClause) \(bodyText)
         """
         edits.append(Edit(start: body.positionAfterSkippingLeadingTrivia.utf8Offset, end: body.endPositionBeforeTrailingTrivia.utf8Offset, text: wrapper))
-        descriptors.append(Descriptor(className: owner, selector: selector, arguments: types, result: result, mutableArguments: mutable, canReplaceResult: canReplaceResult))
+        descriptors.append(Descriptor(className: owner, selector: selector, arguments: types, argumentLabels: labels, result: result, mutableArguments: mutable, canReplaceResult: canReplaceResult, requiresMessageRead: (types + [result]).contains(where: containsObjectType)))
         skipped -= 1
         return .skipChildren
     }
@@ -250,8 +297,9 @@ private func writeCatalog(_ entries: [Descriptor], to url: URL) throws {
         output += "    private static func part\(start)() -> [MellowsgramPluginHookDescriptor] {\n        [\n"
         for entry in sorted[start..<min(start + 100, sorted.count)] {
             let args = entry.arguments.map(quoted).joined(separator: ", ")
+            let labels = entry.argumentLabels.map(quoted).joined(separator: ", ")
             let mutable = entry.mutableArguments.map { $0 ? "true" : "false" }.joined(separator: ", ")
-            output += "            .init(className: \(quoted(entry.className)), selector: \(quoted(entry.selector)), arguments: [\(args)], result: \(quoted(entry.result)), mutableArguments: [\(mutable)], canReplaceResult: \(entry.canReplaceResult)),\n"
+            output += "            .init(className: \(quoted(entry.className)), selector: \(quoted(entry.selector)), arguments: [\(args)], argumentLabels: [\(labels)], result: \(quoted(entry.result)), mutableArguments: [\(mutable)], canReplaceResult: \(entry.canReplaceResult), requiresMessageRead: \(entry.requiresMessageRead)),\n"
         }
         output += "        ]\n    }\n"
     }
@@ -274,7 +322,8 @@ do {
     var entries: [Descriptor] = []
     var skipped = 0
     var changed = 0
-    for case let file as URL in files where file.pathExtension == "swift" && file.standardizedFileURL != catalog {
+    for case let file as URL in files where file.pathExtension == "swift" && file.standardizedFileURL != catalog
+        && file.lastPathComponent != "MellowsgramSwiftHookValues.swift" {
         let source = try String(contentsOf: file, encoding: .utf8)
         let path = String(file.path.dropFirst(root.path.count))
         let visitor = Instrumenter(source: source, path: path)

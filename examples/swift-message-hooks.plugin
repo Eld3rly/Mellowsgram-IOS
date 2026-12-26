@@ -1,0 +1,28 @@
+/* mellowsgram-plugin
+{
+  "id": "example.swift-message-hooks",
+  "name": "Swift Message Hook Demo",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Adds a preview prefix to messages returned by the current history view.",
+  "permissions": ["hooks.methods", "native.fullAccess", "messages.read"]
+}
+*/
+
+// Enable native full access and Experimental Swift hooks in Plugins.
+// This changes the returned in-memory message, without editing it on Telegram.
+const entry = Mellowsgram.hooks.catalog({query: "messageInCurrentHistoryView", limit: 200})
+  .find(item => item.className === "TelegramUI.ChatHistoryListNodeImpl" && item.argumentLabels[0] === "_");
+
+if (entry) {
+  Mellowsgram.hooks.add({
+    className: entry.className,
+    selector: entry.selector,
+    phase: "after",
+    handler: ({result}) => result
+      ? {result: {...result, text: "[Preview] " + result.text}}
+      : undefined
+  });
+} else {
+  Mellowsgram.log("Message history hook is unavailable in this build");
+}

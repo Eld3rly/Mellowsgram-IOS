@@ -48,7 +48,10 @@ public enum MellowsgramPluginValueCodec {
             guard number.isFinite else { throw MellowsgramPluginNativeError.unsupportedValue }
             return .number(number)
         }
-        if let value = value as? String { return .string(String(value.prefix(16_384))) }
+        if let value = value as? String {
+            guard value.count <= 16_384 else { throw MellowsgramPluginNativeError.unsupportedValue }
+            return .string(value)
+        }
         if let value = value as? Data {
             guard value.count <= 64 * 1024 else { throw MellowsgramPluginNativeError.unsupportedValue }
             return .bytes(value)

@@ -9,6 +9,18 @@ import tempfile
 
 
 FIXTURE = """
+struct EngineMessage: MellowsgramPluginSwiftBridgeValue {
+    let id: Int
+    let text: String
+    func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        scope.store(self, type: "EngineMessage", fields: ["id": id.pluginValue, "text": text.pluginValue])
+    }
+    static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> EngineMessage? {
+        guard let (original, fields) = scope.resolve(value, type: "EngineMessage", editable: ["text"], as: Self.self),
+              let textValue = fields["text"], let text = String.fromPluginValue(textValue) else { return nil }
+        return EngineMessage(id: original.id, text: text)
+    }
+}
 class Base {
     func value(_ input: Int) -> Int { input }
 }
@@ -21,6 +33,11 @@ final class Fixture: Base {
     func callback(_ action: @escaping () -> Void) { action() }
     func concurrent() async -> Int { 1 }
     func throwing() throws -> String { "ok" }
+    func message(_ input: EngineMessage?) -> EngineMessage? { input }
+    func messages(_ input: [String: [EngineMessage?]]) -> [String: [EngineMessage?]] { input }
+    func genericSpelling(_ input: Dictionary<String, Array<Optional<EngineMessage>>>) -> Optional<EngineMessage> { input["x"]?.first ?? nil }
+    func update(_ input: inout EngineMessage) { input = EngineMessage(id: input.id, text: input.text + "!") }
+    func failingMessage() throws -> EngineMessage? { throw NSError(domain: "test", code: 1) }
     func generic<T>(_ value: T) -> T { value }
     override func value(_ input: Int) -> Int { super.value(input) + 1 }
 }
@@ -38,15 +55,6 @@ let throwSelector = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.
 registry.setExperimentalSwiftHooksEnabled(true)
 _ = registry.register(pluginId: "a", className: owner, selector: asyncSelector, phase: .after) { _ in .result(.number(7)) }
 _ = registry.register(pluginId: "a", className: owner, selector: throwSelector, phase: .after) { _ in .result(.string("changed")) }
-Task {
-    let value = await fixture.concurrent()
-    precondition(value == 7)
-    let text = try! fixture.throwing()
-    precondition(text == "changed")
-    registry.setExperimentalSwiftHooksEnabled(false)
-    exit(0)
-}
-dispatchMain()
 let before = registry.register(pluginId: "a", className: owner, selector: selector, phase: .before) { _ in
     .arguments([.number(5)])
 }
@@ -99,7 +107,77 @@ precondition(called && fixture.generic("value") == "value")
 let overrideSelector = MellowsgramGeneratedHookCatalog.entries.first { $0.className == owner && $0.selector.hasPrefix("value__") }!.selector
 _ = registry.register(pluginId: "a", className: owner, selector: overrideSelector, phase: .after) { _ in .result(.number(99)) }
 precondition(fixture.value(1) == 99)
-registry.setExperimentalSwiftHooksEnabled(false)
+// Scoped snapshots can be edited only with a valid reference and immutable id.
+func edit(_ value: MellowsgramPluginNativeValue, _ key: String, _ replacement: MellowsgramPluginNativeValue) -> MellowsgramPluginNativeValue {
+    guard case var .dictionary(fields) = value else { fatalError("Expected snapshot") }
+    fields[key] = replacement
+    return .dictionary(fields)
+}
+let scope = MellowsgramPluginSwiftObjectScope()
+let snapshot = EngineMessage(id: 42, text: "hello").pluginValue(in: scope)
+let edited = edit(snapshot, "text", .string("edited"))
+precondition(EngineMessage.fromPluginValue(edited, in: scope)?.text == "edited")
+precondition(EngineMessage.fromPluginValue(edit(edited, "id", .number(9)), in: scope) == nil)
+precondition(EngineMessage.fromPluginValue(edit(edited, "$ref", .string("forged")), in: scope) == nil)
+let otherScope = MellowsgramPluginSwiftObjectScope()
+precondition(EngineMessage.fromPluginValue(edited, in: otherScope) == nil)
+scope.close()
+precondition(EngineMessage.fromPluginValue(edited, in: scope) == nil)
+otherScope.close()
+
+let messageEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("message__") }!
+precondition(messageEntry.canReplaceResult && messageEntry.mutableArguments == [true] && messageEntry.requiresMessageRead && messageEntry.argumentLabels == ["_"])
+let spelling = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("genericSpelling__") }!
+precondition(spelling.canReplaceResult && spelling.mutableArguments == [true] && spelling.requiresMessageRead)
+let messageToken = registry.register(pluginId: "a", className: owner, selector: messageEntry.selector, phase: .after) { context in
+    guard let result = context.result, result != .null else { return .unchanged }
+    return .result(edit(result, "text", .string("after")))
+}
+precondition(fixture.message(EngineMessage(id: 42, text: "hello"))?.text == "after")
+precondition(fixture.message(nil) == nil)
+registry.remove(messageToken)
+let replaceMessage = registry.register(pluginId: "a", className: owner, selector: messageEntry.selector, phase: .replace) { context in
+    .result(edit(context.arguments[0], "text", .string("replacement")))
+}
+precondition(fixture.message(EngineMessage(id: 42, text: "hello"))?.text == "replacement")
+registry.remove(replaceMessage)
+let invalidMessage = registry.register(pluginId: "a", className: owner, selector: messageEntry.selector, phase: .replace) { context in
+    .result(edit(context.arguments[0], "id", .number(9)))
+}
+precondition(fixture.message(EngineMessage(id: 42, text: "original"))?.id == 42)
+registry.remove(invalidMessage)
+let beforeMessage = registry.register(pluginId: "a", className: owner, selector: messageEntry.selector, phase: .before) { context in
+    .arguments([edit(context.arguments[0], "text", .string("before"))])
+}
+precondition(fixture.message(EngineMessage(id: 42, text: "hello"))?.text == "before")
+registry.remove(beforeMessage)
+let arrayEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("messages__") }!
+precondition(arrayEntry.canReplaceResult && arrayEntry.requiresMessageRead)
+let arrayToken = registry.register(pluginId: "a", className: owner, selector: arrayEntry.selector, phase: .after) { _ in .unchanged }
+let list = fixture.messages(["key": [EngineMessage(id: 1, text: "one"), nil]])
+precondition(list["key"]?[0]?.text == "one" && list["key"]?[1] == nil)
+registry.remove(arrayToken)
+let updateEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("update__") }!
+let updateToken = registry.register(pluginId: "a", className: owner, selector: updateEntry.selector, phase: .before) { context in
+    .arguments([edit(context.arguments[0], "text", .string("changed"))])
+}
+var message = EngineMessage(id: 3, text: "old")
+fixture.update(&message)
+precondition(message.text == "changed!")
+registry.remove(updateToken)
+let failingEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("failingMessage__") }!
+let failingToken = registry.register(pluginId: "a", className: owner, selector: failingEntry.selector, phase: .after) { _ in .unchanged }
+do { _ = try fixture.failingMessage(); fatalError("Expected error") } catch {}
+registry.remove(failingToken)
+Task {
+    let value = await fixture.concurrent()
+    precondition(value == 7)
+    let text = try! fixture.throwing()
+    precondition(text == "changed")
+    registry.setExperimentalSwiftHooksEnabled(false)
+    exit(0)
+}
+dispatchMain()
 """
 
 
@@ -118,6 +196,7 @@ def main():
         generated = fixture.read_text()
         assert "__mellowsgramOriginal_" in generated
         assert "defer { value = __mgArg0 }" in generated
+        assert "defer { __mgScope.close() }" in generated
         entries = catalog.read_text()
         assert re.search(r'calculate__[0-9a-f]+', entries)
         assert re.search(r'generic__[0-9a-f]+', entries)

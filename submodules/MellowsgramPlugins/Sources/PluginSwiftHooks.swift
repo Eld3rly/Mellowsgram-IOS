@@ -2,9 +2,72 @@ import Foundation
 
 /// Values which can cross a generated Swift hook without exposing memory or
 /// relying on Swift ABI layout. A failed decode leaves the original value intact.
-public protocol MellowsgramPluginSwiftValue {
+public protocol MellowsgramPluginSwiftBridgeValue {
+    func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue
+    static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self?
+}
+
+public protocol MellowsgramPluginSwiftValue: MellowsgramPluginSwiftBridgeValue {
     var pluginValue: MellowsgramPluginNativeValue { get }
     static func fromPluginValue(_ value: MellowsgramPluginNativeValue) -> Self?
+}
+
+public extension MellowsgramPluginSwiftValue {
+    func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue { self.pluginValue }
+    static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
+        self.fromPluginValue(value)
+    }
+}
+
+/// References belong to one generated invocation. They never expose addresses,
+/// and copies of a JS snapshot can only resolve while this scope is open.
+public final class MellowsgramPluginSwiftObjectScope {
+    private struct Entry {
+        let value: Any
+        let type: String
+        let fields: [String: MellowsgramPluginNativeValue]
+    }
+
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+    private var closed = false
+
+    public init() {}
+
+    public func close() {
+        self.lock.lock()
+        self.closed = true
+        self.entries.removeAll()
+        self.lock.unlock()
+    }
+
+    public func store<T>(_ value: T, type: String, fields: [String: MellowsgramPluginNativeValue]) -> MellowsgramPluginNativeValue {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard !self.closed, self.entries.count < 4096 else { return .dictionary(["$type": .string(type)]) }
+        let ref = UUID().uuidString
+        self.entries[ref] = Entry(value: value, type: type, fields: fields)
+        var snapshot = fields
+        snapshot["$type"] = .string(type)
+        snapshot["$ref"] = .string(ref)
+        return .dictionary(snapshot)
+    }
+
+    public func resolve<T>(_ value: MellowsgramPluginNativeValue, type: String, editable: Set<String>, as: T.Type) -> (T, [String: MellowsgramPluginNativeValue])? {
+        guard case let .dictionary(snapshot) = value,
+              snapshot["$type"] == .string(type),
+              case let .string(ref)? = snapshot["$ref"] else { return nil }
+        self.lock.lock()
+        let entry = self.entries[ref]
+        self.lock.unlock()
+        guard let entry, entry.type == type, let original = entry.value as? T,
+              snapshot.count == entry.fields.count + 2 else { return nil }
+        for (key, field) in entry.fields where !editable.contains(key) {
+            guard snapshot[key] == field else { return nil }
+        }
+        for key in editable where snapshot[key] == nil { return nil }
+        return (original, snapshot)
+    }
 }
 
 extension String: MellowsgramPluginSwiftValue {
@@ -84,6 +147,45 @@ extension Data: MellowsgramPluginSwiftValue {
         return result
     }
 }
+extension Optional: MellowsgramPluginSwiftBridgeValue where Wrapped: MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        self?.pluginValue(in: scope) ?? .null
+    }
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Wrapped?? {
+        if case .null = value { return .some(nil) }
+        guard let decoded = Wrapped.fromPluginValue(value, in: scope) else { return nil }
+        return .some(decoded)
+    }
+}
+extension Array: MellowsgramPluginSwiftBridgeValue where Element: MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        .array(self.map { $0.pluginValue(in: scope) })
+    }
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> [Element]? {
+        guard case let .array(items) = value else { return nil }
+        var result: [Element] = []
+        for item in items {
+            guard let decoded = Element.fromPluginValue(item, in: scope) else { return nil }
+            result.append(decoded)
+        }
+        return result
+    }
+}
+extension Dictionary: MellowsgramPluginSwiftBridgeValue where Key == String, Value: MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        .dictionary(self.mapValues { $0.pluginValue(in: scope) })
+    }
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> [String: Value]? {
+        guard case let .dictionary(items) = value else { return nil }
+        var result: [String: Value] = [:]
+        for (key, item) in items {
+            guard let decoded = Value.fromPluginValue(item, in: scope) else { return nil }
+            result[key] = decoded
+        }
+        return result
+    }
+}
+
 extension Optional: MellowsgramPluginSwiftValue where Wrapped: MellowsgramPluginSwiftValue {
     public var pluginValue: MellowsgramPluginNativeValue { self?.pluginValue ?? .null }
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue) -> Wrapped?? {
@@ -121,22 +223,26 @@ public struct MellowsgramPluginHookDescriptor {
     public let className: String
     public let selector: String
     public let arguments: [String]
+    public let argumentLabels: [String]
     public let result: String
     public let mutableArguments: [Bool]
     public let canReplaceResult: Bool
+    public let requiresMessageRead: Bool
 
-    public init(className: String, selector: String, arguments: [String], result: String, mutableArguments: [Bool] = [], canReplaceResult: Bool = true) {
+    public init(className: String, selector: String, arguments: [String], argumentLabels: [String] = [], result: String, mutableArguments: [Bool] = [], canReplaceResult: Bool = true, requiresMessageRead: Bool = false) {
         self.className = className
         self.selector = selector
         self.arguments = arguments
+        self.argumentLabels = argumentLabels
         self.result = result
         self.mutableArguments = mutableArguments
         self.canReplaceResult = canReplaceResult
+        self.requiresMessageRead = requiresMessageRead
     }
 
     public var json: [String: Any] {
-        ["className": self.className, "selector": self.selector, "arguments": self.arguments, "result": self.result,
-         "mutableArguments": self.mutableArguments, "canReplaceResult": self.canReplaceResult]
+        ["className": self.className, "selector": self.selector, "arguments": self.arguments, "argumentLabels": self.argumentLabels, "result": self.result,
+         "mutableArguments": self.mutableArguments, "canReplaceResult": self.canReplaceResult, "requiresMessageRead": self.requiresMessageRead]
     }
 }
 

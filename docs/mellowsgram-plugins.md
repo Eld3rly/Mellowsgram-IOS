@@ -132,7 +132,30 @@ if (entry) {
 
 Generated Swift hooks require both the separately approved `native.fullAccess` permission and the **Experimental Swift hooks** switch in Plugins. The switch is off by default. Search the catalog with `hooks.catalog({query, offset, limit})`. Each entry contains `className`, `selector`, `arguments`, and `result`. Selectors include a stable signature hash. The catalog is generated from TelegramUI sources during the device CI build. Ordinary source indexing uses an empty catalog.
 
-The generator covers concrete member functions, including overrides and async, throwing, generic, callback, and `inout` signatures. Supported values can be changed through hooks. Complex values and callbacks pass through unchanged and appear as `null` in hook arguments or results. The catalog's `mutableArguments` and `canReplaceResult` indicate which values can be changed. Unsupported results cannot be replaced. Variadic, autoclosure, actor-isolated, and some ownership-sensitive signatures are skipped. The original typed value is used when a replacement cannot be decoded. Hooks execute in plugin ID order and registration order within a plugin. A replacement must return `{result: value}`. An exception or an absent replacement leaves the original method available.
+The generator covers concrete member functions, including overrides and async, throwing, generic, callback, and `inout` signatures. The catalog exposes `argumentLabels`, `mutableArguments`, `canReplaceResult`, and `requiresMessageRead` alongside the types. Unsupported values and callbacks appear as `null` and pass through unchanged. Variadic, autoclosure, actor-isolated, and some ownership-sensitive signatures are skipped. Invalid replacements fall back to the original typed value. Hooks execute in plugin ID order and registration order within a plugin. A replacement must return `{result: value}`.
+
+### Swift message and peer values
+
+Generated hooks support `Message`, `EngineMessage`, `MessageId`, `MessageIndex`, `PeerId`, and `EnginePeer`, including optionals, arrays, and string-keyed dictionaries. Hooks containing these types also require `messages.read`. `PeerId` is a decimal string. `MessageId` is a dictionary with `$type: "MessageId"`, `peerId`, `namespace`, and `id`. `MessageIndex` has `$type: "MessageIndex"`, `id`, and `timestamp`.
+
+Messages are snapshots with `$type`, `$ref`, `id`, `text`, `timestamp`, `stableId`, and `authorId`. Only `text` can be edited. User peers expose editable `firstName` and `lastName` (strings or null); other peers expose their `id` and `kind` read-only. Keep `$ref` and all read-only fields when returning a snapshot. References expire when the hooked invocation ends. A plugin cannot construct a native message from a new JavaScript object or reuse a reference in a later call.
+
+For example, an `after` hook can return a modified copy of a message:
+
+```javascript
+const entry = Mellowsgram.hooks.catalog({query: "messageInCurrentHistoryView", limit: 200})
+  .find(x => x.className === "TelegramUI.ChatHistoryListNodeImpl" && x.argumentLabels[0] === "_");
+if (entry) {
+  Mellowsgram.hooks.add({
+    className: entry.className,
+    selector: entry.selector,
+    phase: "after",
+    handler: ({result}) => result ? {result: {...result, text: "[Preview] " + result.text}} : undefined
+  });
+}
+```
+
+This changes the value returned to the caller in memory. It does not edit the database or send an edit to Telegram. Changing plain text removes its existing text-entity attributes to avoid invalid offsets. Text changes on messages with a rich-text page are rejected. Use `objects.get` and the chat/message `refresh` method to request a redraw when appropriate. See [the message hook example](../examples/swift-message-hooks.plugin).
 
 Native values are limited to `null`, booleans, finite numbers, strings, base64 byte objects, arrays, dictionaries, and opaque handles. Integers outside JavaScript's safe range use decimal strings. The broker rejects raw pointers, variadic calls, and unregistered selectors. Objective-C classes can be inspected with `Mellowsgram.native.classes()` and `Mellowsgram.native.describe(className, selector)`. These operations do not make arbitrary Objective-C methods callable.
 
