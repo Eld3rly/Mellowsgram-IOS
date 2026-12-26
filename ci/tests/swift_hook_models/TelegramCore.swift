@@ -295,7 +295,7 @@ public final class ForwardCountMessageAttribute: FixtureAttribute {
         self.count = count
     }
 }
-public final class ForwardHideSendersNamesMessageAttribute: FixtureAttribute {
+public final class ForwardOptionsMessageAttribute: FixtureAttribute {
     public let hideNames: Bool
     public let hideCaptions: Bool
     public init(hideNames: Bool, hideCaptions: Bool) {
@@ -373,7 +373,7 @@ public final class TextEntitiesMessageAttribute: FixtureAttribute {
         self.entities = entities
     }
 }
-public final class WasScheduledMessageAttribute: FixtureAttribute {
+public final class PendingProcessingMessageAttribute: FixtureAttribute {
     public let approximateCompletionTime: Int32
     public init(approximateCompletionTime: Int32) {
         self.approximateCompletionTime = approximateCompletionTime

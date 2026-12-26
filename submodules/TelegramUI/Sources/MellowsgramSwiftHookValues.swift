@@ -58,7 +58,7 @@ extension EngineMessage.Index: @retroactive MellowsgramPluginSwiftBridgeValue {
     }
 }
 
-private func encode<T>(_ value: T, _ scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+private func pluginEncodeValue<T>(_ value: T, _ scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
     MellowsgramPluginSwiftDynamic.encode(value, in: scope)
 }
 
@@ -102,9 +102,9 @@ extension EngineMessage.ForwardInfo: @retroactive MellowsgramPluginSwiftBridgeVa
         let author = self.author.map(EnginePeer.init)
         let source = self.source.map(EnginePeer.init)
         return .dictionary(["$type": .string("MessageForwardInfo"),
-            "author": encode(author, scope), "source": encode(source, scope),
-            "sourceMessageId": encode(self.sourceMessageId, scope), "date": self.date.pluginValue,
-            "authorSignature": encode(self.authorSignature, scope), "psaType": encode(self.psaType, scope),
+            "author": pluginEncodeValue(author, scope), "source": pluginEncodeValue(source, scope),
+            "sourceMessageId": pluginEncodeValue(self.sourceMessageId, scope), "date": self.date.pluginValue,
+            "authorSignature": pluginEncodeValue(self.authorSignature, scope), "psaType": pluginEncodeValue(self.psaType, scope),
             "flags": self.flags.rawValue.pluginValue])
     }
 
@@ -130,26 +130,26 @@ extension TelegramCore.EngineMessage: @retroactive MellowsgramPluginSwiftBridgeV
 
     private func pluginMessageValue(in scope: MellowsgramPluginSwiftObjectScope, depth: Int) -> MellowsgramPluginNativeValue {
         if depth >= 2 {
-            return scope.store(self, type: "EngineMessageReference", fields: ["id": encode(self.id, scope)])
+            return scope.store(self, type: "EngineMessageReference", fields: ["id": pluginEncodeValue(self.id, scope)])
         }
         let associated = self.associatedMessages.map { EngineMessage($0.1).pluginMessageValue(in: scope, depth: depth + 1) }
         return scope.store(self, type: "EngineMessage", fields: [
-            "id": encode(self.id, scope), "stableId": self.stableId.pluginValue,
+            "id": pluginEncodeValue(self.id, scope), "stableId": self.stableId.pluginValue,
             "stableVersion": self.stableVersion.pluginValue, "text": self.text.pluginValue,
-            "timestamp": self.timestamp.pluginValue, "globallyUniqueId": encode(self.globallyUniqueId, scope),
-            "groupingKey": encode(self.groupingKey, scope), "groupInfo": encode(self.groupInfo, scope),
-            "threadId": encode(self.threadId, scope), "flags": self.flags.rawValue.pluginValue,
+            "timestamp": self.timestamp.pluginValue, "globallyUniqueId": pluginEncodeValue(self.globallyUniqueId, scope),
+            "groupingKey": pluginEncodeValue(self.groupingKey, scope), "groupInfo": pluginEncodeValue(self.groupInfo, scope),
+            "threadId": pluginEncodeValue(self.threadId, scope), "flags": self.flags.rawValue.pluginValue,
             "tags": self.tags.rawValue.pluginValue, "globalTags": self.globalTags.rawValue.pluginValue,
-            "localTags": self.localTags.rawValue.pluginValue, "customTags": encode(self.customTags, scope),
-            "forwardInfo": encode(self.forwardInfo, scope), "author": encode(self.author, scope),
-            "authorId": encode(self.author?.id, scope),
+            "localTags": self.localTags.rawValue.pluginValue, "customTags": pluginEncodeValue(self.customTags, scope),
+            "forwardInfo": pluginEncodeValue(self.forwardInfo, scope), "author": pluginEncodeValue(self.author, scope),
+            "authorId": pluginEncodeValue(self.author?.id, scope),
             "attributes": .array(self.attributes.map { encodeAttribute($0, scope) }),
-            "media": encode(self.engineMedia, scope),
-            "peers": encode(Array(self.enginePeers.values), scope),
+            "media": pluginEncodeValue(self.engineMedia, scope),
+            "peers": pluginEncodeValue(Array(self.enginePeers.values), scope),
             "associatedMessages": .array(associated),
-            "associatedMedia": encode(self.associatedMedia, scope), "associatedStories": encode(self.associatedStories, scope),
-            "associatedMessageIds": encode(self.associatedMessageIds, scope),
-            "associatedThreadInfo": encode(self.associatedThreadInfo, scope)
+            "associatedMedia": pluginEncodeValue(self.associatedMedia, scope), "associatedStories": pluginEncodeValue(self.associatedStories, scope),
+            "associatedMessageIds": pluginEncodeValue(self.associatedMessageIds, scope),
+            "associatedThreadInfo": pluginEncodeValue(self.associatedThreadInfo, scope)
         ])
     }
 
@@ -237,83 +237,83 @@ extension TelegramPeerUsername: @retroactive MellowsgramPluginSwiftBridgeValue {
 
 extension TelegramCore.EnginePeer: @retroactive MellowsgramPluginSwiftBridgeValue {
     public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
-        var fields: [String: MellowsgramPluginNativeValue] = ["id": encode(self.id, scope)]
+        var fields: [String: MellowsgramPluginNativeValue] = ["id": pluginEncodeValue(self.id, scope)]
         switch self {
         case let .user(peer):
             fields["kind"] = .string("user")
-            fields["firstName"] = encode(peer.firstName, scope)
-            fields["lastName"] = encode(peer.lastName, scope)
-            fields["username"] = encode(peer.username, scope)
-            fields["phone"] = encode(peer.phone, scope)
-            fields["photo"] = encode(peer.photo, scope)
-            fields["botInfo"] = encode(peer.botInfo, scope)
-            fields["restrictionInfo"] = encode(peer.restrictionInfo, scope)
-            fields["flags"] = encode(peer.flags.rawValue, scope)
-            fields["emojiStatus"] = encode(peer.emojiStatus, scope)
-            fields["usernames"] = encode(peer.usernames, scope)
-            fields["storiesHidden"] = encode(peer.storiesHidden, scope)
-            fields["nameColor"] = encode(peer.nameColor, scope)
-            fields["backgroundEmojiId"] = encode(peer.backgroundEmojiId, scope)
-            fields["profileColor"] = encode(peer.profileColor, scope)
-            fields["profileBackgroundEmojiId"] = encode(peer.profileBackgroundEmojiId, scope)
-            fields["subscriberCount"] = encode(peer.subscriberCount, scope)
-            fields["verificationIconFileId"] = encode(peer.verificationIconFileId, scope)
-            fields["linkedCommunityId"] = encode(peer.linkedCommunityId, scope)
+            fields["firstName"] = pluginEncodeValue(peer.firstName, scope)
+            fields["lastName"] = pluginEncodeValue(peer.lastName, scope)
+            fields["username"] = pluginEncodeValue(peer.username, scope)
+            fields["phone"] = pluginEncodeValue(peer.phone, scope)
+            fields["photo"] = pluginEncodeValue(peer.photo, scope)
+            fields["botInfo"] = pluginEncodeValue(peer.botInfo, scope)
+            fields["restrictionInfo"] = pluginEncodeValue(peer.restrictionInfo, scope)
+            fields["flags"] = pluginEncodeValue(peer.flags.rawValue, scope)
+            fields["emojiStatus"] = pluginEncodeValue(peer.emojiStatus, scope)
+            fields["usernames"] = pluginEncodeValue(peer.usernames, scope)
+            fields["storiesHidden"] = pluginEncodeValue(peer.storiesHidden, scope)
+            fields["nameColor"] = pluginEncodeValue(peer.nameColor, scope)
+            fields["backgroundEmojiId"] = pluginEncodeValue(peer.backgroundEmojiId, scope)
+            fields["profileColor"] = pluginEncodeValue(peer.profileColor, scope)
+            fields["profileBackgroundEmojiId"] = pluginEncodeValue(peer.profileBackgroundEmojiId, scope)
+            fields["subscriberCount"] = pluginEncodeValue(peer.subscriberCount, scope)
+            fields["verificationIconFileId"] = pluginEncodeValue(peer.verificationIconFileId, scope)
+            fields["linkedCommunityId"] = pluginEncodeValue(peer.linkedCommunityId, scope)
         case let .legacyGroup(peer):
             fields["kind"] = .string("legacyGroup")
-            fields["title"] = encode(peer.title, scope)
-            fields["photo"] = encode(peer.photo, scope)
-            fields["participantCount"] = encode(peer.participantCount, scope)
-            fields["role"] = encode(peer.role, scope)
-            fields["membership"] = encode(peer.membership, scope)
-            fields["flags"] = encode(peer.flags.rawValue, scope)
-            fields["defaultBannedRights"] = encode(peer.defaultBannedRights, scope)
-            fields["migrationReference"] = encode(peer.migrationReference, scope)
-            fields["creationDate"] = encode(peer.creationDate, scope)
-            fields["version"] = encode(peer.version, scope)
+            fields["title"] = pluginEncodeValue(peer.title, scope)
+            fields["photo"] = pluginEncodeValue(peer.photo, scope)
+            fields["participantCount"] = pluginEncodeValue(peer.participantCount, scope)
+            fields["role"] = pluginEncodeValue(peer.role, scope)
+            fields["membership"] = pluginEncodeValue(peer.membership, scope)
+            fields["flags"] = pluginEncodeValue(peer.flags.rawValue, scope)
+            fields["defaultBannedRights"] = pluginEncodeValue(peer.defaultBannedRights, scope)
+            fields["migrationReference"] = pluginEncodeValue(peer.migrationReference, scope)
+            fields["creationDate"] = pluginEncodeValue(peer.creationDate, scope)
+            fields["version"] = pluginEncodeValue(peer.version, scope)
         case let .channel(peer):
             fields["kind"] = .string("channel")
-            fields["title"] = encode(peer.title, scope)
-            fields["username"] = encode(peer.username, scope)
-            fields["photo"] = encode(peer.photo, scope)
-            fields["creationDate"] = encode(peer.creationDate, scope)
-            fields["version"] = encode(peer.version, scope)
-            fields["participationStatus"] = encode(peer.participationStatus, scope)
-            fields["info"] = encode(peer.info, scope)
-            fields["flags"] = encode(peer.flags.rawValue, scope)
-            fields["restrictionInfo"] = encode(peer.restrictionInfo, scope)
-            fields["adminRights"] = encode(peer.adminRights, scope)
-            fields["bannedRights"] = encode(peer.bannedRights, scope)
-            fields["defaultBannedRights"] = encode(peer.defaultBannedRights, scope)
-            fields["usernames"] = encode(peer.usernames, scope)
-            fields["storiesHidden"] = encode(peer.storiesHidden, scope)
-            fields["nameColor"] = encode(peer.nameColor, scope)
-            fields["backgroundEmojiId"] = encode(peer.backgroundEmojiId, scope)
-            fields["profileColor"] = encode(peer.profileColor, scope)
-            fields["profileBackgroundEmojiId"] = encode(peer.profileBackgroundEmojiId, scope)
-            fields["emojiStatus"] = encode(peer.emojiStatus, scope)
-            fields["approximateBoostLevel"] = encode(peer.approximateBoostLevel, scope)
-            fields["subscriptionUntilDate"] = encode(peer.subscriptionUntilDate, scope)
-            fields["verificationIconFileId"] = encode(peer.verificationIconFileId, scope)
-            fields["sendPaidMessageStars"] = encode(peer.sendPaidMessageStars, scope)
-            fields["linkedMonoforumId"] = encode(peer.linkedMonoforumId, scope)
-            fields["linkedCommunityId"] = encode(peer.linkedCommunityId, scope)
+            fields["title"] = pluginEncodeValue(peer.title, scope)
+            fields["username"] = pluginEncodeValue(peer.username, scope)
+            fields["photo"] = pluginEncodeValue(peer.photo, scope)
+            fields["creationDate"] = pluginEncodeValue(peer.creationDate, scope)
+            fields["version"] = pluginEncodeValue(peer.version, scope)
+            fields["participationStatus"] = pluginEncodeValue(peer.participationStatus, scope)
+            fields["info"] = pluginEncodeValue(peer.info, scope)
+            fields["flags"] = pluginEncodeValue(peer.flags.rawValue, scope)
+            fields["restrictionInfo"] = pluginEncodeValue(peer.restrictionInfo, scope)
+            fields["adminRights"] = pluginEncodeValue(peer.adminRights, scope)
+            fields["bannedRights"] = pluginEncodeValue(peer.bannedRights, scope)
+            fields["defaultBannedRights"] = pluginEncodeValue(peer.defaultBannedRights, scope)
+            fields["usernames"] = pluginEncodeValue(peer.usernames, scope)
+            fields["storiesHidden"] = pluginEncodeValue(peer.storiesHidden, scope)
+            fields["nameColor"] = pluginEncodeValue(peer.nameColor, scope)
+            fields["backgroundEmojiId"] = pluginEncodeValue(peer.backgroundEmojiId, scope)
+            fields["profileColor"] = pluginEncodeValue(peer.profileColor, scope)
+            fields["profileBackgroundEmojiId"] = pluginEncodeValue(peer.profileBackgroundEmojiId, scope)
+            fields["emojiStatus"] = pluginEncodeValue(peer.emojiStatus, scope)
+            fields["approximateBoostLevel"] = pluginEncodeValue(peer.approximateBoostLevel, scope)
+            fields["subscriptionUntilDate"] = pluginEncodeValue(peer.subscriptionUntilDate, scope)
+            fields["verificationIconFileId"] = pluginEncodeValue(peer.verificationIconFileId, scope)
+            fields["sendPaidMessageStars"] = pluginEncodeValue(peer.sendPaidMessageStars, scope)
+            fields["linkedMonoforumId"] = pluginEncodeValue(peer.linkedMonoforumId, scope)
+            fields["linkedCommunityId"] = pluginEncodeValue(peer.linkedCommunityId, scope)
         case let .community(peer):
             fields["kind"] = .string("community")
-            fields["title"] = encode(peer.title, scope)
-            fields["photo"] = encode(peer.photo, scope)
-            fields["creationDate"] = encode(peer.creationDate, scope)
-            fields["participationStatus"] = encode(peer.participationStatus, scope)
-            fields["flags"] = encode(peer.flags.rawValue, scope)
-            fields["collapsedInDialogs"] = encode(peer.collapsedInDialogs, scope)
-            fields["adminRights"] = encode(peer.adminRights, scope)
-            fields["defaultBannedRights"] = encode(peer.defaultBannedRights, scope)
+            fields["title"] = pluginEncodeValue(peer.title, scope)
+            fields["photo"] = pluginEncodeValue(peer.photo, scope)
+            fields["creationDate"] = pluginEncodeValue(peer.creationDate, scope)
+            fields["participationStatus"] = pluginEncodeValue(peer.participationStatus, scope)
+            fields["flags"] = pluginEncodeValue(peer.flags.rawValue, scope)
+            fields["collapsedInDialogs"] = pluginEncodeValue(peer.collapsedInDialogs, scope)
+            fields["adminRights"] = pluginEncodeValue(peer.adminRights, scope)
+            fields["defaultBannedRights"] = pluginEncodeValue(peer.defaultBannedRights, scope)
         case let .secretChat(peer):
             fields["kind"] = .string("secretChat")
-            fields["regularPeerId"] = encode(peer.regularPeerId, scope)
-            fields["creationDate"] = encode(peer.creationDate, scope)
-            fields["role"] = encode(peer.role, scope)
-            fields["messageAutoremoveTimeout"] = encode(peer.messageAutoremoveTimeout, scope)
+            fields["regularPeerId"] = pluginEncodeValue(peer.regularPeerId, scope)
+            fields["creationDate"] = pluginEncodeValue(peer.creationDate, scope)
+            fields["role"] = pluginEncodeValue(peer.role, scope)
+            fields["messageAutoremoveTimeout"] = pluginEncodeValue(peer.messageAutoremoveTimeout, scope)
         }
         return scope.store(self, type: "EnginePeer", fields: fields)
     }
@@ -418,73 +418,73 @@ private func encodeAttribute(_ attribute: EngineMessage.Attribute, _ scope: Mell
         fields = ["kind": .string("consumable"), "consumed": value.consumed.pluginValue]
     case let value as AutoremoveTimeoutMessageAttribute:
         fields = ["kind": .string("autoremove")]
-        fields["timeout"] = encode(value.timeout, scope)
-        fields["countdownBeginTime"] = encode(value.countdownBeginTime, scope)
+        fields["timeout"] = pluginEncodeValue(value.timeout, scope)
+        fields["countdownBeginTime"] = pluginEncodeValue(value.countdownBeginTime, scope)
     case let value as BoostCountMessageAttribute:
         fields = ["kind": .string("boostCount")]
-        fields["count"] = encode(value.count, scope)
+        fields["count"] = pluginEncodeValue(value.count, scope)
     case let value as ConsumablePersonalMentionMessageAttribute:
         fields = ["kind": .string("personalMention")]
-        fields["consumed"] = encode(value.consumed, scope)
-        fields["pending"] = encode(value.pending, scope)
+        fields["consumed"] = pluginEncodeValue(value.consumed, scope)
+        fields["pending"] = pluginEncodeValue(value.pending, scope)
     case let value as DeferredCloudIdMessageAttribute:
         fields = ["kind": .string("deferredCloudId")]
-        fields["id"] = encode(value.id, scope)
-        fields["pts"] = encode(value.pts, scope)
+        fields["id"] = pluginEncodeValue(value.id, scope)
+        fields["pts"] = pluginEncodeValue(value.pts, scope)
     case let value as EmojiSearchQueryMessageAttribute:
         fields = ["kind": .string("emojiSearchQuery")]
-        fields["query"] = encode(value.query, scope)
+        fields["query"] = pluginEncodeValue(value.query, scope)
     case let value as ForwardCountMessageAttribute:
         fields = ["kind": .string("forwardCount")]
-        fields["count"] = encode(value.count, scope)
-    case let value as ForwardHideSendersNamesMessageAttribute:
+        fields["count"] = pluginEncodeValue(value.count, scope)
+    case let value as ForwardOptionsMessageAttribute:
         fields = ["kind": .string("forwardHideNames")]
-        fields["hideNames"] = encode(value.hideNames, scope)
-        fields["hideCaptions"] = encode(value.hideCaptions, scope)
+        fields["hideNames"] = pluginEncodeValue(value.hideNames, scope)
+        fields["hideCaptions"] = pluginEncodeValue(value.hideCaptions, scope)
     case let value as InlineBotMessageAttribute:
         fields = ["kind": .string("inlineBot")]
-        fields["peerId"] = encode(value.peerId, scope)
-        fields["title"] = encode(value.title, scope)
+        fields["peerId"] = pluginEncodeValue(value.peerId, scope)
+        fields["title"] = pluginEncodeValue(value.title, scope)
     case let value as InlineBusinessBotMessageAttribute:
         fields = ["kind": .string("inlineBusinessBot")]
-        fields["peerId"] = encode(value.peerId, scope)
-        fields["title"] = encode(value.title, scope)
+        fields["peerId"] = pluginEncodeValue(value.peerId, scope)
+        fields["title"] = pluginEncodeValue(value.title, scope)
     case let value as OutgoingScheduleInfoMessageAttribute:
         fields = ["kind": .string("schedule")]
-        fields["scheduleTime"] = encode(value.scheduleTime, scope)
-        fields["repeatPeriod"] = encode(value.repeatPeriod, scope)
+        fields["scheduleTime"] = pluginEncodeValue(value.scheduleTime, scope)
+        fields["repeatPeriod"] = pluginEncodeValue(value.repeatPeriod, scope)
     case let value as SendAsMessageAttribute:
         fields = ["kind": .string("sendAs")]
-        fields["peerId"] = encode(value.peerId, scope)
+        fields["peerId"] = pluginEncodeValue(value.peerId, scope)
     case let value as SourceReferenceMessageAttribute:
         fields = ["kind": .string("sourceReference")]
-        fields["messageId"] = encode(value.messageId, scope)
+        fields["messageId"] = pluginEncodeValue(value.messageId, scope)
     case let value as ReplyMessageAttribute:
         fields = ["kind": .string("reply")]
-        fields["messageId"] = encode(value.messageId, scope)
-        fields["threadMessageId"] = encode(value.threadMessageId, scope)
-        fields["quote"] = encode(value.quote, scope)
-        fields["isQuote"] = encode(value.isQuote, scope)
-        fields["innerSubject"] = encode(value.innerSubject, scope)
+        fields["messageId"] = pluginEncodeValue(value.messageId, scope)
+        fields["threadMessageId"] = pluginEncodeValue(value.threadMessageId, scope)
+        fields["quote"] = pluginEncodeValue(value.quote, scope)
+        fields["isQuote"] = pluginEncodeValue(value.isQuote, scope)
+        fields["innerSubject"] = pluginEncodeValue(value.innerSubject, scope)
     case let value as ReplyThreadMessageAttribute:
         fields = ["kind": .string("replyThread")]
-        fields["count"] = encode(value.count, scope)
-        fields["latestUsers"] = encode(value.latestUsers, scope)
-        fields["commentsPeerId"] = encode(value.commentsPeerId, scope)
-        fields["maxMessageId"] = encode(value.maxMessageId, scope)
-        fields["maxReadMessageId"] = encode(value.maxReadMessageId, scope)
+        fields["count"] = pluginEncodeValue(value.count, scope)
+        fields["latestUsers"] = pluginEncodeValue(value.latestUsers, scope)
+        fields["commentsPeerId"] = pluginEncodeValue(value.commentsPeerId, scope)
+        fields["maxMessageId"] = pluginEncodeValue(value.maxMessageId, scope)
+        fields["maxReadMessageId"] = pluginEncodeValue(value.maxReadMessageId, scope)
     case let value as TextEntitiesMessageAttribute:
         fields = ["kind": .string("textEntities")]
-        fields["entities"] = encode(value.entities, scope)
-    case let value as WasScheduledMessageAttribute:
+        fields["entities"] = pluginEncodeValue(value.entities, scope)
+    case let value as PendingProcessingMessageAttribute:
         fields = ["kind": .string("wasScheduled")]
-        fields["approximateCompletionTime"] = encode(value.approximateCompletionTime, scope)
+        fields["approximateCompletionTime"] = pluginEncodeValue(value.approximateCompletionTime, scope)
     case let value as OutgoingChatContextResultMessageAttribute:
         fields = ["kind": .string("outgoingContext")]
-        fields["queryId"] = encode(value.queryId, scope)
-        fields["id"] = encode(value.id, scope)
-        fields["hideVia"] = encode(value.hideVia, scope)
-        fields["webpageUrl"] = encode(value.webpageUrl, scope)
+        fields["queryId"] = pluginEncodeValue(value.queryId, scope)
+        fields["id"] = pluginEncodeValue(value.id, scope)
+        fields["hideVia"] = pluginEncodeValue(value.hideVia, scope)
+        fields["webpageUrl"] = pluginEncodeValue(value.webpageUrl, scope)
     default:
         fields = ["kind": .string(String(describing: type(of: attribute)))]
     }
@@ -533,10 +533,10 @@ private func decodeAttribute(_ value: MellowsgramPluginNativeValue, _ scope: Mel
     case let original as ForwardCountMessageAttribute:
         guard let count = read(fields, "count", like: original.count, scope) else { return nil }
         return ForwardCountMessageAttribute(count: count)
-    case let original as ForwardHideSendersNamesMessageAttribute:
+    case let original as ForwardOptionsMessageAttribute:
         guard let hideNames = read(fields, "hideNames", like: original.hideNames, scope),
               let hideCaptions = read(fields, "hideCaptions", like: original.hideCaptions, scope) else { return nil }
-        return ForwardHideSendersNamesMessageAttribute(hideNames: hideNames, hideCaptions: hideCaptions)
+        return ForwardOptionsMessageAttribute(hideNames: hideNames, hideCaptions: hideCaptions)
     case let original as InlineBotMessageAttribute:
         guard let peerId = read(fields, "peerId", like: original.peerId, scope),
               let title = read(fields, "title", like: original.title, scope) else { return nil }
@@ -572,9 +572,9 @@ private func decodeAttribute(_ value: MellowsgramPluginNativeValue, _ scope: Mel
     case let original as TextEntitiesMessageAttribute:
         guard let entities = read(fields, "entities", like: original.entities, scope) else { return nil }
         return TextEntitiesMessageAttribute(entities: entities)
-    case let original as WasScheduledMessageAttribute:
+    case let original as PendingProcessingMessageAttribute:
         guard let approximateCompletionTime = read(fields, "approximateCompletionTime", like: original.approximateCompletionTime, scope) else { return nil }
-        return WasScheduledMessageAttribute(approximateCompletionTime: approximateCompletionTime)
+        return PendingProcessingMessageAttribute(approximateCompletionTime: approximateCompletionTime)
     case let original as OutgoingChatContextResultMessageAttribute:
         guard let queryId = read(fields, "queryId", like: original.queryId, scope),
               let id = read(fields, "id", like: original.id, scope),
@@ -592,141 +592,141 @@ extension TelegramCore.EngineMedia: @retroactive MellowsgramPluginSwiftBridgeVal
         switch self {
         case let .image(media):
             fields["kind"] = .string("image")
-            fields["representations"] = encode(media.representations, scope)
-            fields["videoRepresentations"] = encode(media.videoRepresentations, scope)
-            fields["immediateThumbnailData"] = encode(media.immediateThumbnailData, scope)
-            fields["emojiMarkup"] = encode(media.emojiMarkup, scope)
-            fields["flags"] = encode(media.flags.rawValue, scope)
-            fields["video"] = encode(media.video, scope)
+            fields["representations"] = pluginEncodeValue(media.representations, scope)
+            fields["videoRepresentations"] = pluginEncodeValue(media.videoRepresentations, scope)
+            fields["immediateThumbnailData"] = pluginEncodeValue(media.immediateThumbnailData, scope)
+            fields["emojiMarkup"] = pluginEncodeValue(media.emojiMarkup, scope)
+            fields["flags"] = pluginEncodeValue(media.flags.rawValue, scope)
+            fields["video"] = pluginEncodeValue(media.video, scope)
         case let .file(media):
             fields["kind"] = .string("file")
-            fields["payload"] = encode(media, scope)
+            fields["payload"] = pluginEncodeValue(media, scope)
         case let .geo(media):
             fields["kind"] = .string("geo")
-            fields["latitude"] = encode(media.latitude, scope)
-            fields["longitude"] = encode(media.longitude, scope)
-            fields["heading"] = encode(media.heading, scope)
-            fields["accuracyRadius"] = encode(media.accuracyRadius, scope)
-            fields["liveBroadcastingTimeout"] = encode(media.liveBroadcastingTimeout, scope)
-            fields["liveProximityNotificationRadius"] = encode(media.liveProximityNotificationRadius, scope)
+            fields["latitude"] = pluginEncodeValue(media.latitude, scope)
+            fields["longitude"] = pluginEncodeValue(media.longitude, scope)
+            fields["heading"] = pluginEncodeValue(media.heading, scope)
+            fields["accuracyRadius"] = pluginEncodeValue(media.accuracyRadius, scope)
+            fields["liveBroadcastingTimeout"] = pluginEncodeValue(media.liveBroadcastingTimeout, scope)
+            fields["liveProximityNotificationRadius"] = pluginEncodeValue(media.liveProximityNotificationRadius, scope)
         case let .contact(media):
             fields["kind"] = .string("contact")
-            fields["firstName"] = encode(media.firstName, scope)
-            fields["lastName"] = encode(media.lastName, scope)
-            fields["phoneNumber"] = encode(media.phoneNumber, scope)
-            fields["peerId"] = encode(media.peerId, scope)
-            fields["vCardData"] = encode(media.vCardData, scope)
+            fields["firstName"] = pluginEncodeValue(media.firstName, scope)
+            fields["lastName"] = pluginEncodeValue(media.lastName, scope)
+            fields["phoneNumber"] = pluginEncodeValue(media.phoneNumber, scope)
+            fields["peerId"] = pluginEncodeValue(media.peerId, scope)
+            fields["vCardData"] = pluginEncodeValue(media.vCardData, scope)
         case let .action(media):
             fields["kind"] = .string("action")
-            fields["action"] = encode(media.action, scope)
+            fields["action"] = pluginEncodeValue(media.action, scope)
         case let .dice(media):
             fields["kind"] = .string("dice")
-            fields["emoji"] = encode(media.emoji, scope)
-            fields["tonAmount"] = encode(media.tonAmount, scope)
-            fields["value"] = encode(media.value, scope)
+            fields["emoji"] = pluginEncodeValue(media.emoji, scope)
+            fields["tonAmount"] = pluginEncodeValue(media.tonAmount, scope)
+            fields["value"] = pluginEncodeValue(media.value, scope)
         case let .expiredContent(media):
             fields["kind"] = .string("expiredContent")
-            fields["data"] = encode(media.data.rawValue, scope)
+            fields["data"] = pluginEncodeValue(media.data.rawValue, scope)
         case let .game(media):
             fields["kind"] = .string("game")
-            fields["name"] = encode(media.name, scope)
-            fields["title"] = encode(media.title, scope)
-            fields["description"] = encode(media.description, scope)
-            fields["image"] = encode(media.image, scope)
-            fields["file"] = encode(media.file, scope)
+            fields["name"] = pluginEncodeValue(media.name, scope)
+            fields["title"] = pluginEncodeValue(media.title, scope)
+            fields["description"] = pluginEncodeValue(media.description, scope)
+            fields["image"] = pluginEncodeValue(media.image, scope)
+            fields["file"] = pluginEncodeValue(media.file, scope)
         case let .invoice(media):
             fields["kind"] = .string("invoice")
-            fields["title"] = encode(media.title, scope)
-            fields["description"] = encode(media.description, scope)
-            fields["photo"] = encode(media.photo, scope)
-            fields["receiptMessageId"] = encode(media.receiptMessageId, scope)
-            fields["currency"] = encode(media.currency, scope)
-            fields["totalAmount"] = encode(media.totalAmount, scope)
-            fields["startParam"] = encode(media.startParam, scope)
-            fields["extendedMedia"] = encode(media.extendedMedia, scope)
-            fields["subscriptionPeriod"] = encode(media.subscriptionPeriod, scope)
-            fields["flags"] = encode(media.flags.rawValue, scope)
-            fields["version"] = encode(media.version, scope)
+            fields["title"] = pluginEncodeValue(media.title, scope)
+            fields["description"] = pluginEncodeValue(media.description, scope)
+            fields["photo"] = pluginEncodeValue(media.photo, scope)
+            fields["receiptMessageId"] = pluginEncodeValue(media.receiptMessageId, scope)
+            fields["currency"] = pluginEncodeValue(media.currency, scope)
+            fields["totalAmount"] = pluginEncodeValue(media.totalAmount, scope)
+            fields["startParam"] = pluginEncodeValue(media.startParam, scope)
+            fields["extendedMedia"] = pluginEncodeValue(media.extendedMedia, scope)
+            fields["subscriptionPeriod"] = pluginEncodeValue(media.subscriptionPeriod, scope)
+            fields["flags"] = pluginEncodeValue(media.flags.rawValue, scope)
+            fields["version"] = pluginEncodeValue(media.version, scope)
         case let .poll(media):
             fields["kind"] = .string("poll")
-            fields["publicity"] = encode(media.publicity, scope)
-            fields["mediaKind"] = encode(media.kind, scope)
-            fields["text"] = encode(media.text, scope)
-            fields["textEntities"] = encode(media.textEntities, scope)
-            fields["options"] = encode(media.options, scope)
-            fields["correctAnswers"] = encode(media.correctAnswers, scope)
-            fields["results"] = encode(media.results, scope)
-            fields["isClosed"] = encode(media.isClosed, scope)
-            fields["deadlineTimeout"] = encode(media.deadlineTimeout, scope)
-            fields["deadlineDate"] = encode(media.deadlineDate, scope)
-            fields["openAnswers"] = encode(media.openAnswers, scope)
-            fields["revotingDisabled"] = encode(media.revotingDisabled, scope)
-            fields["shuffleAnswers"] = encode(media.shuffleAnswers, scope)
-            fields["hideResultsUntilClose"] = encode(media.hideResultsUntilClose, scope)
-            fields["isCreator"] = encode(media.isCreator, scope)
-            fields["attachedMedia"] = encode(media.attachedMedia, scope)
-            fields["restrictToSubscribers"] = encode(media.restrictToSubscribers, scope)
-            fields["countries"] = encode(media.countries, scope)
+            fields["publicity"] = pluginEncodeValue(media.publicity, scope)
+            fields["mediaKind"] = pluginEncodeValue(media.kind, scope)
+            fields["text"] = pluginEncodeValue(media.text, scope)
+            fields["textEntities"] = pluginEncodeValue(media.textEntities, scope)
+            fields["options"] = pluginEncodeValue(media.options, scope)
+            fields["correctAnswers"] = pluginEncodeValue(media.correctAnswers, scope)
+            fields["results"] = pluginEncodeValue(media.results, scope)
+            fields["isClosed"] = pluginEncodeValue(media.isClosed, scope)
+            fields["deadlineTimeout"] = pluginEncodeValue(media.deadlineTimeout, scope)
+            fields["deadlineDate"] = pluginEncodeValue(media.deadlineDate, scope)
+            fields["openAnswers"] = pluginEncodeValue(media.openAnswers, scope)
+            fields["revotingDisabled"] = pluginEncodeValue(media.revotingDisabled, scope)
+            fields["shuffleAnswers"] = pluginEncodeValue(media.shuffleAnswers, scope)
+            fields["hideResultsUntilClose"] = pluginEncodeValue(media.hideResultsUntilClose, scope)
+            fields["isCreator"] = pluginEncodeValue(media.isCreator, scope)
+            fields["attachedMedia"] = pluginEncodeValue(media.attachedMedia, scope)
+            fields["restrictToSubscribers"] = pluginEncodeValue(media.restrictToSubscribers, scope)
+            fields["countries"] = pluginEncodeValue(media.countries, scope)
         case let .unsupported(media):
             fields["kind"] = .string("unsupported")
-            fields["payload"] = encode(media, scope)
+            fields["payload"] = pluginEncodeValue(media, scope)
         case let .webFile(media):
             fields["kind"] = .string("webFile")
-            fields["mimeType"] = encode(media.mimeType, scope)
-            fields["size"] = encode(media.size, scope)
-            fields["attributes"] = encode(media.attributes, scope)
+            fields["mimeType"] = pluginEncodeValue(media.mimeType, scope)
+            fields["size"] = pluginEncodeValue(media.size, scope)
+            fields["attributes"] = pluginEncodeValue(media.attributes, scope)
         case let .webpage(media):
             fields["kind"] = .string("webpage")
-            fields["content"] = encode(media.content, scope)
+            fields["content"] = pluginEncodeValue(media.content, scope)
         case let .story(media):
             fields["kind"] = .string("story")
-            fields["storyId"] = encode(media.storyId, scope)
-            fields["isMention"] = encode(media.isMention, scope)
+            fields["storyId"] = pluginEncodeValue(media.storyId, scope)
+            fields["isMention"] = pluginEncodeValue(media.isMention, scope)
         case let .giveaway(media):
             fields["kind"] = .string("giveaway")
-            fields["flags"] = encode(media.flags.rawValue, scope)
-            fields["channelPeerIds"] = encode(media.channelPeerIds, scope)
-            fields["countries"] = encode(media.countries, scope)
-            fields["quantity"] = encode(media.quantity, scope)
-            fields["prize"] = encode(media.prize, scope)
-            fields["untilDate"] = encode(media.untilDate, scope)
-            fields["prizeDescription"] = encode(media.prizeDescription, scope)
+            fields["flags"] = pluginEncodeValue(media.flags.rawValue, scope)
+            fields["channelPeerIds"] = pluginEncodeValue(media.channelPeerIds, scope)
+            fields["countries"] = pluginEncodeValue(media.countries, scope)
+            fields["quantity"] = pluginEncodeValue(media.quantity, scope)
+            fields["prize"] = pluginEncodeValue(media.prize, scope)
+            fields["untilDate"] = pluginEncodeValue(media.untilDate, scope)
+            fields["prizeDescription"] = pluginEncodeValue(media.prizeDescription, scope)
         case let .giveawayResults(media):
             fields["kind"] = .string("giveawayResults")
-            fields["flags"] = encode(media.flags.rawValue, scope)
-            fields["launchMessageId"] = encode(media.launchMessageId, scope)
-            fields["additionalChannelsCount"] = encode(media.additionalChannelsCount, scope)
-            fields["winnersPeerIds"] = encode(media.winnersPeerIds, scope)
-            fields["winnersCount"] = encode(media.winnersCount, scope)
-            fields["unclaimedCount"] = encode(media.unclaimedCount, scope)
-            fields["prize"] = encode(media.prize, scope)
-            fields["untilDate"] = encode(media.untilDate, scope)
-            fields["prizeDescription"] = encode(media.prizeDescription, scope)
+            fields["flags"] = pluginEncodeValue(media.flags.rawValue, scope)
+            fields["launchMessageId"] = pluginEncodeValue(media.launchMessageId, scope)
+            fields["additionalChannelsCount"] = pluginEncodeValue(media.additionalChannelsCount, scope)
+            fields["winnersPeerIds"] = pluginEncodeValue(media.winnersPeerIds, scope)
+            fields["winnersCount"] = pluginEncodeValue(media.winnersCount, scope)
+            fields["unclaimedCount"] = pluginEncodeValue(media.unclaimedCount, scope)
+            fields["prize"] = pluginEncodeValue(media.prize, scope)
+            fields["untilDate"] = pluginEncodeValue(media.untilDate, scope)
+            fields["prizeDescription"] = pluginEncodeValue(media.prizeDescription, scope)
         case let .paidContent(media):
             fields["kind"] = .string("paidContent")
-            fields["amount"] = encode(media.amount, scope)
-            fields["extendedMedia"] = encode(media.extendedMedia, scope)
+            fields["amount"] = pluginEncodeValue(media.amount, scope)
+            fields["extendedMedia"] = pluginEncodeValue(media.extendedMedia, scope)
         case let .todo(media):
             fields["kind"] = .string("todo")
-            fields["flags"] = encode(media.flags.rawValue, scope)
-            fields["text"] = encode(media.text, scope)
-            fields["textEntities"] = encode(media.textEntities, scope)
-            fields["items"] = encode(media.items, scope)
-            fields["completions"] = encode(media.completions, scope)
+            fields["flags"] = pluginEncodeValue(media.flags.rawValue, scope)
+            fields["text"] = pluginEncodeValue(media.text, scope)
+            fields["textEntities"] = pluginEncodeValue(media.textEntities, scope)
+            fields["items"] = pluginEncodeValue(media.items, scope)
+            fields["completions"] = pluginEncodeValue(media.completions, scope)
         case let .liveStream(media):
             fields["kind"] = .string("liveStream")
-            fields["mediaKind"] = encode(media.kind, scope)
+            fields["mediaKind"] = pluginEncodeValue(media.kind, scope)
         case let .widget(media):
             fields["kind"] = .string("widget")
-            fields["width"] = encode(media.width, scope)
-            fields["height"] = encode(media.height, scope)
-            fields["isCopy"] = encode(media.isCopy, scope)
-            fields["canQuery"] = encode(media.canQuery, scope)
-            fields["backgroundQuery"] = encode(media.backgroundQuery, scope)
-            fields["invertMedia"] = encode(media.invertMedia, scope)
+            fields["width"] = pluginEncodeValue(media.width, scope)
+            fields["height"] = pluginEncodeValue(media.height, scope)
+            fields["isCopy"] = pluginEncodeValue(media.isCopy, scope)
+            fields["canQuery"] = pluginEncodeValue(media.canQuery, scope)
+            fields["backgroundQuery"] = pluginEncodeValue(media.backgroundQuery, scope)
+            fields["invertMedia"] = pluginEncodeValue(media.invertMedia, scope)
         case let .custom(media):
             fields["kind"] = .string("custom")
-            fields["payload"] = encode(media, scope)
+            fields["payload"] = pluginEncodeValue(media, scope)
         }
         return scope.store(self, type: "EngineMedia", fields: fields)
     }
@@ -886,11 +886,11 @@ extension TelegramCore.EngineMedia: @retroactive MellowsgramPluginSwiftBridgeVal
 extension TelegramMediaFile: @retroactive MellowsgramPluginSwiftBridgeValue {
     public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
         scope.store(self, type: "TelegramMediaFile", fields: [
-            "mimeType": encode(self.mimeType, scope), "size": encode(self.size, scope),
-            "attributes": encode(self.attributes, scope), "previewRepresentations": encode(self.previewRepresentations, scope),
-            "videoThumbnails": encode(self.videoThumbnails, scope), "videoCover": encode(self.videoCover, scope),
-            "immediateThumbnailData": encode(self.immediateThumbnailData, scope),
-            "alternativeRepresentations": encode(self.alternativeRepresentations, scope)
+            "mimeType": pluginEncodeValue(self.mimeType, scope), "size": pluginEncodeValue(self.size, scope),
+            "attributes": pluginEncodeValue(self.attributes, scope), "previewRepresentations": pluginEncodeValue(self.previewRepresentations, scope),
+            "videoThumbnails": pluginEncodeValue(self.videoThumbnails, scope), "videoCover": pluginEncodeValue(self.videoCover, scope),
+            "immediateThumbnailData": pluginEncodeValue(self.immediateThumbnailData, scope),
+            "alternativeRepresentations": pluginEncodeValue(self.alternativeRepresentations, scope)
         ])
     }
 
@@ -916,8 +916,8 @@ extension TelegramMediaFile: @retroactive MellowsgramPluginSwiftBridgeValue {
 extension EngineMessageReplyQuote: @retroactive MellowsgramPluginSwiftBridgeValue {
     public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
         scope.store(self, type: "EngineMessageReplyQuote", fields: [
-            "text": encode(self.text, scope), "offset": encode(self.offset, scope), "entities": encode(self.entities, scope),
-            "media": encode(self.media, scope), "richText": encode(self.richText, scope)
+            "text": pluginEncodeValue(self.text, scope), "offset": pluginEncodeValue(self.offset, scope), "entities": pluginEncodeValue(self.entities, scope),
+            "media": pluginEncodeValue(self.media, scope), "richText": pluginEncodeValue(self.richText, scope)
         ])
     }
 
@@ -937,8 +937,8 @@ extension EngineMessageReplyQuote: @retroactive MellowsgramPluginSwiftBridgeValu
 extension EngineRenderedPeer: @retroactive MellowsgramPluginSwiftBridgeValue {
     public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
         scope.store(self, type: "EngineRenderedPeer", fields: [
-            "peerId": encode(self.peerId, scope), "peers": encode(Array(self.peers.values), scope),
-            "associatedMedia": encode(self.associatedMedia, scope)
+            "peerId": pluginEncodeValue(self.peerId, scope), "peers": pluginEncodeValue(Array(self.peers.values), scope),
+            "associatedMedia": pluginEncodeValue(self.associatedMedia, scope)
         ])
     }
 
@@ -984,7 +984,7 @@ extension UserPresenceStatus: @retroactive MellowsgramPluginSwiftBridgeValue {
 
 extension TelegramUserPresence: @retroactive MellowsgramPluginSwiftBridgeValue {
     public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
-        .dictionary(["$type": .string("TelegramUserPresence"), "status": encode(self.status, scope), "lastActivity": self.lastActivity.pluginValue])
+        .dictionary(["$type": .string("TelegramUserPresence"), "status": pluginEncodeValue(self.status, scope), "lastActivity": self.lastActivity.pluginValue])
     }
 
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> TelegramUserPresence? {
@@ -1005,7 +1005,7 @@ extension EnginePeer.Presence: @retroactive MellowsgramPluginSwiftBridgeValue {
         case let .lastMonth(hidden): status = .lastMonth(isHidden: hidden)
         case .longTimeAgo: status = .none
         }
-        return .dictionary(["$type": .string("EnginePeerPresence"), "status": encode(status, scope), "lastActivity": self.lastActivity.pluginValue])
+        return .dictionary(["$type": .string("EnginePeerPresence"), "status": pluginEncodeValue(status, scope), "lastActivity": self.lastActivity.pluginValue])
     }
 
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
