@@ -989,7 +989,8 @@ extension TelegramUserPresence: @retroactive MellowsgramPluginSwiftBridgeValue {
 
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> TelegramUserPresence? {
         guard case let .dictionary(fields) = value, fields.count == 3, fields["$type"] == .string("TelegramUserPresence"),
-              let status = read(fields, "status", like: UserPresenceStatus.none as UserPresenceStatus, scope),
+              let statusValue = fields["status"],
+              let status = UserPresenceStatus.fromPluginValue(statusValue, in: scope),
               let activity = read(fields, "lastActivity", like: Int32(0), scope) else { return nil }
         return TelegramUserPresence(status: status, lastActivity: activity)
     }
@@ -1010,7 +1011,8 @@ extension EnginePeer.Presence: @retroactive MellowsgramPluginSwiftBridgeValue {
 
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
         guard case let .dictionary(fields) = value, fields.count == 3, fields["$type"] == .string("EnginePeerPresence"),
-              let status = read(fields, "status", like: UserPresenceStatus.none as UserPresenceStatus, scope),
+              let statusValue = fields["status"],
+              let status = UserPresenceStatus.fromPluginValue(statusValue, in: scope),
               let activity = read(fields, "lastActivity", like: Int32(0), scope) else { return nil }
         let result: Status
         switch status {
