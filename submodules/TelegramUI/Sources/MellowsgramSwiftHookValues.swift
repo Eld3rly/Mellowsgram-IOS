@@ -592,7 +592,12 @@ extension TelegramCore.EngineMedia: @retroactive MellowsgramPluginSwiftBridgeVal
         switch self {
         case let .image(media):
             fields["kind"] = .string("image")
-            fields["payload"] = encode(media, scope)
+            fields["representations"] = encode(media.representations, scope)
+            fields["videoRepresentations"] = encode(media.videoRepresentations, scope)
+            fields["immediateThumbnailData"] = encode(media.immediateThumbnailData, scope)
+            fields["emojiMarkup"] = encode(media.emojiMarkup, scope)
+            fields["flags"] = encode(media.flags.rawValue, scope)
+            fields["video"] = encode(media.video, scope)
         case let .file(media):
             fields["kind"] = .string("file")
             fields["payload"] = encode(media, scope)
@@ -613,7 +618,7 @@ extension TelegramCore.EngineMedia: @retroactive MellowsgramPluginSwiftBridgeVal
             fields["vCardData"] = encode(media.vCardData, scope)
         case let .action(media):
             fields["kind"] = .string("action")
-            fields["payload"] = encode(media, scope)
+            fields["action"] = encode(media.action, scope)
         case let .dice(media):
             fields["kind"] = .string("dice")
             fields["emoji"] = encode(media.emoji, scope)
@@ -621,46 +626,104 @@ extension TelegramCore.EngineMedia: @retroactive MellowsgramPluginSwiftBridgeVal
             fields["value"] = encode(media.value, scope)
         case let .expiredContent(media):
             fields["kind"] = .string("expiredContent")
-            fields["payload"] = encode(media, scope)
+            fields["data"] = encode(media.data.rawValue, scope)
         case let .game(media):
             fields["kind"] = .string("game")
-            fields["payload"] = encode(media, scope)
+            fields["name"] = encode(media.name, scope)
+            fields["title"] = encode(media.title, scope)
+            fields["description"] = encode(media.description, scope)
+            fields["image"] = encode(media.image, scope)
+            fields["file"] = encode(media.file, scope)
         case let .invoice(media):
             fields["kind"] = .string("invoice")
-            fields["payload"] = encode(media, scope)
+            fields["title"] = encode(media.title, scope)
+            fields["description"] = encode(media.description, scope)
+            fields["photo"] = encode(media.photo, scope)
+            fields["receiptMessageId"] = encode(media.receiptMessageId, scope)
+            fields["currency"] = encode(media.currency, scope)
+            fields["totalAmount"] = encode(media.totalAmount, scope)
+            fields["startParam"] = encode(media.startParam, scope)
+            fields["extendedMedia"] = encode(media.extendedMedia, scope)
+            fields["subscriptionPeriod"] = encode(media.subscriptionPeriod, scope)
+            fields["flags"] = encode(media.flags.rawValue, scope)
+            fields["version"] = encode(media.version, scope)
         case let .poll(media):
             fields["kind"] = .string("poll")
-            fields["payload"] = encode(media, scope)
+            fields["publicity"] = encode(media.publicity, scope)
+            fields["mediaKind"] = encode(media.kind, scope)
+            fields["text"] = encode(media.text, scope)
+            fields["textEntities"] = encode(media.textEntities, scope)
+            fields["options"] = encode(media.options, scope)
+            fields["correctAnswers"] = encode(media.correctAnswers, scope)
+            fields["results"] = encode(media.results, scope)
+            fields["isClosed"] = encode(media.isClosed, scope)
+            fields["deadlineTimeout"] = encode(media.deadlineTimeout, scope)
+            fields["deadlineDate"] = encode(media.deadlineDate, scope)
+            fields["openAnswers"] = encode(media.openAnswers, scope)
+            fields["revotingDisabled"] = encode(media.revotingDisabled, scope)
+            fields["shuffleAnswers"] = encode(media.shuffleAnswers, scope)
+            fields["hideResultsUntilClose"] = encode(media.hideResultsUntilClose, scope)
+            fields["isCreator"] = encode(media.isCreator, scope)
+            fields["attachedMedia"] = encode(media.attachedMedia, scope)
+            fields["restrictToSubscribers"] = encode(media.restrictToSubscribers, scope)
+            fields["countries"] = encode(media.countries, scope)
         case let .unsupported(media):
             fields["kind"] = .string("unsupported")
             fields["payload"] = encode(media, scope)
         case let .webFile(media):
             fields["kind"] = .string("webFile")
-            fields["payload"] = encode(media, scope)
+            fields["mimeType"] = encode(media.mimeType, scope)
+            fields["size"] = encode(media.size, scope)
+            fields["attributes"] = encode(media.attributes, scope)
         case let .webpage(media):
             fields["kind"] = .string("webpage")
-            fields["payload"] = encode(media, scope)
+            fields["content"] = encode(media.content, scope)
         case let .story(media):
             fields["kind"] = .string("story")
-            fields["payload"] = encode(media, scope)
+            fields["storyId"] = encode(media.storyId, scope)
+            fields["isMention"] = encode(media.isMention, scope)
         case let .giveaway(media):
             fields["kind"] = .string("giveaway")
-            fields["payload"] = encode(media, scope)
+            fields["flags"] = encode(media.flags.rawValue, scope)
+            fields["channelPeerIds"] = encode(media.channelPeerIds, scope)
+            fields["countries"] = encode(media.countries, scope)
+            fields["quantity"] = encode(media.quantity, scope)
+            fields["prize"] = encode(media.prize, scope)
+            fields["untilDate"] = encode(media.untilDate, scope)
+            fields["prizeDescription"] = encode(media.prizeDescription, scope)
         case let .giveawayResults(media):
             fields["kind"] = .string("giveawayResults")
-            fields["payload"] = encode(media, scope)
+            fields["flags"] = encode(media.flags.rawValue, scope)
+            fields["launchMessageId"] = encode(media.launchMessageId, scope)
+            fields["additionalChannelsCount"] = encode(media.additionalChannelsCount, scope)
+            fields["winnersPeerIds"] = encode(media.winnersPeerIds, scope)
+            fields["winnersCount"] = encode(media.winnersCount, scope)
+            fields["unclaimedCount"] = encode(media.unclaimedCount, scope)
+            fields["prize"] = encode(media.prize, scope)
+            fields["untilDate"] = encode(media.untilDate, scope)
+            fields["prizeDescription"] = encode(media.prizeDescription, scope)
         case let .paidContent(media):
             fields["kind"] = .string("paidContent")
-            fields["payload"] = encode(media, scope)
+            fields["amount"] = encode(media.amount, scope)
+            fields["extendedMedia"] = encode(media.extendedMedia, scope)
         case let .todo(media):
             fields["kind"] = .string("todo")
-            fields["payload"] = encode(media, scope)
+            fields["flags"] = encode(media.flags.rawValue, scope)
+            fields["text"] = encode(media.text, scope)
+            fields["textEntities"] = encode(media.textEntities, scope)
+            fields["items"] = encode(media.items, scope)
+            fields["completions"] = encode(media.completions, scope)
         case let .liveStream(media):
             fields["kind"] = .string("liveStream")
-            fields["payload"] = encode(media, scope)
+            fields["mediaKind"] = encode(media.kind, scope)
         case let .widget(media):
             fields["kind"] = .string("widget")
-            fields["payload"] = encode(media, scope)
+            fields["width"] = encode(media.width, scope)
+            fields["height"] = encode(media.height, scope)
+            fields["isCopy"] = encode(media.isCopy, scope)
+            fields["canQuery"] = encode(media.canQuery, scope)
+            fields["backgroundQuery"] = encode(media.backgroundQuery, scope)
+            fields["invertMedia"] = encode(media.invertMedia, scope)
         case let .custom(media):
             fields["kind"] = .string("custom")
             fields["payload"] = encode(media, scope)
@@ -675,8 +738,13 @@ extension TelegramCore.EngineMedia: @retroactive MellowsgramPluginSwiftBridgeVal
         guard let (original, fields) = scope.resolve(value, type: "EngineMedia", editable: editable, as: Self.self) else { return nil }
         switch original {
         case let .image(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .image(payload)
+            guard let representations = read(fields, "representations", like: media.representations, scope),
+                  let videoRepresentations = read(fields, "videoRepresentations", like: media.videoRepresentations, scope),
+                  let immediateThumbnailData = read(fields, "immediateThumbnailData", like: media.immediateThumbnailData, scope),
+                  let emojiMarkup = read(fields, "emojiMarkup", like: media.emojiMarkup, scope),
+                  let flags = read(fields, "flags", like: media.flags.rawValue, scope),
+                  let video = read(fields, "video", like: media.video, scope) else { return nil }
+            return .image(TelegramMediaImage(imageId: media.imageId, representations: representations, videoRepresentations: videoRepresentations, immediateThumbnailData: immediateThumbnailData, emojiMarkup: emojiMarkup, reference: media.reference, partialReference: media.partialReference, flags: .init(rawValue: flags), video: video))
         case let .file(media):
             guard let payload = read(fields, "payload", like: media, scope) else { return nil }
             return .file(payload)
@@ -698,55 +766,114 @@ extension TelegramCore.EngineMedia: @retroactive MellowsgramPluginSwiftBridgeVal
                   let vCard = read(fields, "vCardData", like: media.vCardData, scope) else { return nil }
             return .contact(TelegramMediaContact(firstName: first, lastName: last, phoneNumber: phone, peerId: peerId, vCardData: vCard))
         case let .action(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .action(payload)
+            guard let action = read(fields, "action", like: media.action, scope) else { return nil }
+            return .action(TelegramMediaAction(action: action))
         case let .dice(media):
             guard let emoji = read(fields, "emoji", like: media.emoji, scope),
                   let amount = read(fields, "tonAmount", like: media.tonAmount, scope),
                   let number = read(fields, "value", like: media.value, scope) else { return nil }
             return .dice(TelegramMediaDice(emoji: emoji, tonAmount: amount, value: number, gameOutcome: media.gameOutcome))
         case let .expiredContent(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .expiredContent(payload)
+            guard let data = read(fields, "data", like: media.data.rawValue, scope) else { return nil }
+            guard let data = TelegramMediaExpiredContentData(rawValue: data) else { return nil }
+            return .expiredContent(TelegramMediaExpiredContent(data: data))
         case let .game(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .game(payload)
+            guard let name = read(fields, "name", like: media.name, scope),
+                  let title = read(fields, "title", like: media.title, scope),
+                  let description = read(fields, "description", like: media.description, scope),
+                  let image = read(fields, "image", like: media.image, scope),
+                  let file = read(fields, "file", like: media.file, scope) else { return nil }
+            return .game(TelegramMediaGame(gameId: media.gameId, accessHash: media.accessHash, name: name, title: title, description: description, image: image, file: file))
         case let .invoice(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .invoice(payload)
+            guard let title = read(fields, "title", like: media.title, scope),
+                  let description = read(fields, "description", like: media.description, scope),
+                  let photo = read(fields, "photo", like: media.photo, scope),
+                  let receiptMessageId = read(fields, "receiptMessageId", like: media.receiptMessageId, scope),
+                  let currency = read(fields, "currency", like: media.currency, scope),
+                  let totalAmount = read(fields, "totalAmount", like: media.totalAmount, scope),
+                  let startParam = read(fields, "startParam", like: media.startParam, scope),
+                  let extendedMedia = read(fields, "extendedMedia", like: media.extendedMedia, scope),
+                  let subscriptionPeriod = read(fields, "subscriptionPeriod", like: media.subscriptionPeriod, scope),
+                  let flags = read(fields, "flags", like: media.flags.rawValue, scope),
+                  let version = read(fields, "version", like: media.version, scope) else { return nil }
+            return .invoice(TelegramMediaInvoice(title: title, description: description, photo: photo, receiptMessageId: receiptMessageId, currency: currency, totalAmount: totalAmount, startParam: startParam, extendedMedia: extendedMedia, subscriptionPeriod: subscriptionPeriod, flags: .init(rawValue: flags), version: version))
         case let .poll(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .poll(payload)
+            guard let publicity = read(fields, "publicity", like: media.publicity, scope),
+                  let kind = read(fields, "mediaKind", like: media.kind, scope),
+                  let text = read(fields, "text", like: media.text, scope),
+                  let textEntities = read(fields, "textEntities", like: media.textEntities, scope),
+                  let options = read(fields, "options", like: media.options, scope),
+                  let correctAnswers = read(fields, "correctAnswers", like: media.correctAnswers, scope),
+                  let results = read(fields, "results", like: media.results, scope),
+                  let isClosed = read(fields, "isClosed", like: media.isClosed, scope),
+                  let deadlineTimeout = read(fields, "deadlineTimeout", like: media.deadlineTimeout, scope),
+                  let deadlineDate = read(fields, "deadlineDate", like: media.deadlineDate, scope),
+                  let openAnswers = read(fields, "openAnswers", like: media.openAnswers, scope),
+                  let revotingDisabled = read(fields, "revotingDisabled", like: media.revotingDisabled, scope),
+                  let shuffleAnswers = read(fields, "shuffleAnswers", like: media.shuffleAnswers, scope),
+                  let hideResultsUntilClose = read(fields, "hideResultsUntilClose", like: media.hideResultsUntilClose, scope),
+                  let isCreator = read(fields, "isCreator", like: media.isCreator, scope),
+                  let attachedMedia = read(fields, "attachedMedia", like: media.attachedMedia, scope),
+                  let restrictToSubscribers = read(fields, "restrictToSubscribers", like: media.restrictToSubscribers, scope),
+                  let countries = read(fields, "countries", like: media.countries, scope) else { return nil }
+            return .poll(TelegramMediaPoll(pollId: media.pollId, publicity: publicity, kind: kind, text: text, textEntities: textEntities, options: options, correctAnswers: correctAnswers, results: results, isClosed: isClosed, deadlineTimeout: deadlineTimeout, deadlineDate: deadlineDate, pollHash: media.pollHash, openAnswers: openAnswers, revotingDisabled: revotingDisabled, shuffleAnswers: shuffleAnswers, hideResultsUntilClose: hideResultsUntilClose, isCreator: isCreator, attachedMedia: attachedMedia, restrictToSubscribers: restrictToSubscribers, countries: countries))
         case let .unsupported(media):
             guard let payload = read(fields, "payload", like: media, scope) else { return nil }
             return .unsupported(payload)
         case let .webFile(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .webFile(payload)
+            guard let mimeType = read(fields, "mimeType", like: media.mimeType, scope),
+                  let size = read(fields, "size", like: media.size, scope),
+                  let attributes = read(fields, "attributes", like: media.attributes, scope) else { return nil }
+            return .webFile(TelegramMediaWebFile(resource: media.resource, mimeType: mimeType, size: size, attributes: attributes))
         case let .webpage(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .webpage(payload)
+            guard let content = read(fields, "content", like: media.content, scope) else { return nil }
+            return .webpage(TelegramMediaWebpage(webpageId: media.webpageId, content: content))
         case let .story(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .story(payload)
+            guard let storyId = read(fields, "storyId", like: media.storyId, scope),
+                  let isMention = read(fields, "isMention", like: media.isMention, scope) else { return nil }
+            return .story(TelegramMediaStory(storyId: storyId, isMention: isMention))
         case let .giveaway(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .giveaway(payload)
+            guard let flags = read(fields, "flags", like: media.flags.rawValue, scope),
+                  let channelPeerIds = read(fields, "channelPeerIds", like: media.channelPeerIds, scope),
+                  let countries = read(fields, "countries", like: media.countries, scope),
+                  let quantity = read(fields, "quantity", like: media.quantity, scope),
+                  let prize = read(fields, "prize", like: media.prize, scope),
+                  let untilDate = read(fields, "untilDate", like: media.untilDate, scope),
+                  let prizeDescription = read(fields, "prizeDescription", like: media.prizeDescription, scope) else { return nil }
+            return .giveaway(TelegramMediaGiveaway(flags: .init(rawValue: flags), channelPeerIds: channelPeerIds, countries: countries, quantity: quantity, prize: prize, untilDate: untilDate, prizeDescription: prizeDescription))
         case let .giveawayResults(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .giveawayResults(payload)
+            guard let flags = read(fields, "flags", like: media.flags.rawValue, scope),
+                  let launchMessageId = read(fields, "launchMessageId", like: media.launchMessageId, scope),
+                  let additionalChannelsCount = read(fields, "additionalChannelsCount", like: media.additionalChannelsCount, scope),
+                  let winnersPeerIds = read(fields, "winnersPeerIds", like: media.winnersPeerIds, scope),
+                  let winnersCount = read(fields, "winnersCount", like: media.winnersCount, scope),
+                  let unclaimedCount = read(fields, "unclaimedCount", like: media.unclaimedCount, scope),
+                  let prize = read(fields, "prize", like: media.prize, scope),
+                  let untilDate = read(fields, "untilDate", like: media.untilDate, scope),
+                  let prizeDescription = read(fields, "prizeDescription", like: media.prizeDescription, scope) else { return nil }
+            return .giveawayResults(TelegramMediaGiveawayResults(flags: .init(rawValue: flags), launchMessageId: launchMessageId, additionalChannelsCount: additionalChannelsCount, winnersPeerIds: winnersPeerIds, winnersCount: winnersCount, unclaimedCount: unclaimedCount, prize: prize, untilDate: untilDate, prizeDescription: prizeDescription))
         case let .paidContent(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .paidContent(payload)
+            guard let amount = read(fields, "amount", like: media.amount, scope),
+                  let extendedMedia = read(fields, "extendedMedia", like: media.extendedMedia, scope) else { return nil }
+            return .paidContent(TelegramMediaPaidContent(amount: amount, extendedMedia: extendedMedia))
         case let .todo(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .todo(payload)
+            guard let flags = read(fields, "flags", like: media.flags.rawValue, scope),
+                  let text = read(fields, "text", like: media.text, scope),
+                  let textEntities = read(fields, "textEntities", like: media.textEntities, scope),
+                  let items = read(fields, "items", like: media.items, scope),
+                  let completions = read(fields, "completions", like: media.completions, scope) else { return nil }
+            return .todo(TelegramMediaTodo(flags: .init(rawValue: flags), text: text, textEntities: textEntities, items: items, completions: completions))
         case let .liveStream(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .liveStream(payload)
+            guard let kind = read(fields, "mediaKind", like: media.kind, scope) else { return nil }
+            return .liveStream(TelegramMediaLiveStream(call: media.call, kind: kind))
         case let .widget(media):
-            guard let payload = read(fields, "payload", like: media, scope) else { return nil }
-            return .widget(payload)
+            guard let width = read(fields, "width", like: media.width, scope), width >= 0,
+                  let height = read(fields, "height", like: media.height, scope), height >= 0,
+                  let isCopy = read(fields, "isCopy", like: media.isCopy, scope),
+                  let canQuery = read(fields, "canQuery", like: media.canQuery, scope),
+                  let backgroundQuery = read(fields, "backgroundQuery", like: media.backgroundQuery, scope),
+                  let invertMedia = read(fields, "invertMedia", like: media.invertMedia, scope) else { return nil }
+            return .widget(TelegramMediaWidget(width: width, height: height, payload: media.payload, isCopy: isCopy, canQuery: canQuery, backgroundQuery: backgroundQuery, chatData: media.chatData, publicData: media.publicData, publicDataHash: media.publicDataHash, widgetId: media.widgetId, invertMedia: invertMedia))
         case let .custom(media):
             guard let payload = read(fields, "payload", like: media, scope) else { return nil }
             return .custom(payload)
@@ -894,5 +1021,16 @@ extension EnginePeer.Presence: @retroactive MellowsgramPluginSwiftBridgeValue {
         case .none: result = .longTimeAgo
         }
         return Self(status: result, lastActivity: activity)
+    }
+}
+
+extension TelegramMediaImage: @retroactive MellowsgramPluginSwiftBridgeValue {
+    public func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
+        EngineMedia.image(self).pluginValue(in: scope)
+    }
+
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> TelegramMediaImage? {
+        guard case let .image(image)? = EngineMedia.fromPluginValue(value, in: scope) else { return nil }
+        return image
     }
 }

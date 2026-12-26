@@ -462,27 +462,274 @@ public final class EngineRenderedPeer {
         self.peerId = peerId; self.peers = peers; self.associatedMedia = associatedMedia
     }
 }
+public enum TelegramMediaExpiredContentData: Int32 { case image, file, voiceMessage, videoMessage }
+public final class TelegramMediaImage {
+    public let imageId: FixtureValue
+    public let representations: [FixtureValue]
+    public let videoRepresentations: [FixtureValue]
+    public let immediateThumbnailData: Data?
+    public let emojiMarkup: FixtureValue?
+    public let reference: FixtureValue?
+    public let partialReference: FixtureValue?
+    public let flags: FixtureFlags
+    public let video: TelegramMediaFile?
+    public init(imageId: FixtureValue, representations: [FixtureValue], videoRepresentations: [FixtureValue], immediateThumbnailData: Data?, emojiMarkup: FixtureValue?, reference: FixtureValue?, partialReference: FixtureValue?, flags: FixtureFlags, video: TelegramMediaFile?) {
+        self.imageId = imageId
+        self.representations = representations
+        self.videoRepresentations = videoRepresentations
+        self.immediateThumbnailData = immediateThumbnailData
+        self.emojiMarkup = emojiMarkup
+        self.reference = reference
+        self.partialReference = partialReference
+        self.flags = flags
+        self.video = video
+    }
+}
+public final class TelegramMediaAction {
+    public let action: FixtureValue
+    public init(action: FixtureValue) {
+        self.action = action
+    }
+}
+public final class TelegramMediaExpiredContent {
+    public let data: TelegramMediaExpiredContentData
+    public init(data: TelegramMediaExpiredContentData) {
+        self.data = data
+    }
+}
+public final class TelegramMediaGame {
+    public let gameId: Int64
+    public let accessHash: Int64
+    public let name: String
+    public let title: String
+    public let description: String
+    public let image: TelegramMediaImage?
+    public let file: TelegramMediaFile?
+    public init(gameId: Int64, accessHash: Int64, name: String, title: String, description: String, image: TelegramMediaImage?, file: TelegramMediaFile?) {
+        self.gameId = gameId
+        self.accessHash = accessHash
+        self.name = name
+        self.title = title
+        self.description = description
+        self.image = image
+        self.file = file
+    }
+}
+public final class TelegramMediaInvoice {
+    public let title: String
+    public let description: String
+    public let photo: TelegramMediaWebFile?
+    public let receiptMessageId: MessageId?
+    public let currency: String
+    public let totalAmount: Int64
+    public let startParam: String
+    public let extendedMedia: [FixtureValue]
+    public let subscriptionPeriod: Int32?
+    public let flags: FixtureFlags
+    public let version: Int32
+    public init(title: String, description: String, photo: TelegramMediaWebFile?, receiptMessageId: MessageId?, currency: String, totalAmount: Int64, startParam: String, extendedMedia: [FixtureValue], subscriptionPeriod: Int32?, flags: FixtureFlags, version: Int32) {
+        self.title = title
+        self.description = description
+        self.photo = photo
+        self.receiptMessageId = receiptMessageId
+        self.currency = currency
+        self.totalAmount = totalAmount
+        self.startParam = startParam
+        self.extendedMedia = extendedMedia
+        self.subscriptionPeriod = subscriptionPeriod
+        self.flags = flags
+        self.version = version
+    }
+}
+public final class TelegramMediaPoll {
+    public let pollId: FixtureValue
+    public let publicity: FixtureValue
+    public let kind: FixtureValue
+    public let text: String
+    public let textEntities: [FixtureValue]
+    public let options: [FixtureValue]
+    public let correctAnswers: [Data]?
+    public let results: FixtureValue
+    public let isClosed: Bool
+    public let deadlineTimeout: Int32?
+    public let deadlineDate: Int32?
+    public let pollHash: Int64
+    public let openAnswers: Bool
+    public let revotingDisabled: Bool
+    public let shuffleAnswers: Bool
+    public let hideResultsUntilClose: Bool
+    public let isCreator: Bool
+    public let attachedMedia: FixtureValue?
+    public let restrictToSubscribers: Bool
+    public let countries: [String]
+    public init(pollId: FixtureValue, publicity: FixtureValue, kind: FixtureValue, text: String, textEntities: [FixtureValue], options: [FixtureValue], correctAnswers: [Data]?, results: FixtureValue, isClosed: Bool, deadlineTimeout: Int32?, deadlineDate: Int32?, pollHash: Int64, openAnswers: Bool, revotingDisabled: Bool, shuffleAnswers: Bool, hideResultsUntilClose: Bool, isCreator: Bool, attachedMedia: FixtureValue?, restrictToSubscribers: Bool, countries: [String]) {
+        self.pollId = pollId
+        self.publicity = publicity
+        self.kind = kind
+        self.text = text
+        self.textEntities = textEntities
+        self.options = options
+        self.correctAnswers = correctAnswers
+        self.results = results
+        self.isClosed = isClosed
+        self.deadlineTimeout = deadlineTimeout
+        self.deadlineDate = deadlineDate
+        self.pollHash = pollHash
+        self.openAnswers = openAnswers
+        self.revotingDisabled = revotingDisabled
+        self.shuffleAnswers = shuffleAnswers
+        self.hideResultsUntilClose = hideResultsUntilClose
+        self.isCreator = isCreator
+        self.attachedMedia = attachedMedia
+        self.restrictToSubscribers = restrictToSubscribers
+        self.countries = countries
+    }
+}
+public final class TelegramMediaWebFile {
+    public let resource: FixtureValue
+    public let mimeType: String
+    public let size: Int32
+    public let attributes: [FixtureValue]
+    public init(resource: FixtureValue, mimeType: String, size: Int32, attributes: [FixtureValue]) {
+        self.resource = resource
+        self.mimeType = mimeType
+        self.size = size
+        self.attributes = attributes
+    }
+}
+public final class TelegramMediaWebpage {
+    public let webpageId: FixtureValue
+    public let content: FixtureValue
+    public init(webpageId: FixtureValue, content: FixtureValue) {
+        self.webpageId = webpageId
+        self.content = content
+    }
+}
+public final class TelegramMediaStory {
+    public let storyId: FixtureValue
+    public let isMention: Bool
+    public init(storyId: FixtureValue, isMention: Bool) {
+        self.storyId = storyId
+        self.isMention = isMention
+    }
+}
+public final class TelegramMediaGiveaway {
+    public let flags: FixtureFlags
+    public let channelPeerIds: [PeerId]
+    public let countries: [String]
+    public let quantity: Int32
+    public let prize: FixtureValue
+    public let untilDate: Int32
+    public let prizeDescription: String?
+    public init(flags: FixtureFlags, channelPeerIds: [PeerId], countries: [String], quantity: Int32, prize: FixtureValue, untilDate: Int32, prizeDescription: String?) {
+        self.flags = flags
+        self.channelPeerIds = channelPeerIds
+        self.countries = countries
+        self.quantity = quantity
+        self.prize = prize
+        self.untilDate = untilDate
+        self.prizeDescription = prizeDescription
+    }
+}
+public final class TelegramMediaGiveawayResults {
+    public let flags: FixtureFlags
+    public let launchMessageId: MessageId
+    public let additionalChannelsCount: Int32
+    public let winnersPeerIds: [PeerId]
+    public let winnersCount: Int32
+    public let unclaimedCount: Int32
+    public let prize: FixtureValue
+    public let untilDate: Int32
+    public let prizeDescription: String?
+    public init(flags: FixtureFlags, launchMessageId: MessageId, additionalChannelsCount: Int32, winnersPeerIds: [PeerId], winnersCount: Int32, unclaimedCount: Int32, prize: FixtureValue, untilDate: Int32, prizeDescription: String?) {
+        self.flags = flags
+        self.launchMessageId = launchMessageId
+        self.additionalChannelsCount = additionalChannelsCount
+        self.winnersPeerIds = winnersPeerIds
+        self.winnersCount = winnersCount
+        self.unclaimedCount = unclaimedCount
+        self.prize = prize
+        self.untilDate = untilDate
+        self.prizeDescription = prizeDescription
+    }
+}
+public final class TelegramMediaPaidContent {
+    public let amount: Int64
+    public let extendedMedia: [FixtureValue]
+    public init(amount: Int64, extendedMedia: [FixtureValue]) {
+        self.amount = amount
+        self.extendedMedia = extendedMedia
+    }
+}
+public final class TelegramMediaTodo {
+    public let flags: FixtureFlags
+    public let text: String
+    public let textEntities: [FixtureValue]
+    public let items: [FixtureValue]
+    public let completions: [FixtureValue]
+    public init(flags: FixtureFlags, text: String, textEntities: [FixtureValue], items: [FixtureValue], completions: [FixtureValue]) {
+        self.flags = flags
+        self.text = text
+        self.textEntities = textEntities
+        self.items = items
+        self.completions = completions
+    }
+}
+public final class TelegramMediaLiveStream {
+    public let call: FixtureValue
+    public let kind: FixtureValue
+    public init(call: FixtureValue, kind: FixtureValue) {
+        self.call = call
+        self.kind = kind
+    }
+}
+public final class TelegramMediaWidget {
+    public let width: Int32
+    public let height: Int32
+    public let payload: Data
+    public let isCopy: Bool
+    public let canQuery: Bool
+    public let backgroundQuery: Bool
+    public let chatData: Data?
+    public let publicData: Data?
+    public let publicDataHash: Int64?
+    public let widgetId: Int64?
+    public let invertMedia: Bool
+    public init(width: Int32, height: Int32, payload: Data, isCopy: Bool, canQuery: Bool, backgroundQuery: Bool, chatData: Data?, publicData: Data?, publicDataHash: Int64?, widgetId: Int64?, invertMedia: Bool) {
+        self.width = width
+        self.height = height
+        self.payload = payload
+        self.isCopy = isCopy
+        self.canQuery = canQuery
+        self.backgroundQuery = backgroundQuery
+        self.chatData = chatData
+        self.publicData = publicData
+        self.publicDataHash = publicDataHash
+        self.widgetId = widgetId
+        self.invertMedia = invertMedia
+    }
+}
 public enum EngineMedia {
-    case image(FixtureValue)
+    case image(TelegramMediaImage)
     case file(TelegramMediaFile)
     case geo(TelegramMediaMap)
     case contact(TelegramMediaContact)
-    case action(FixtureValue)
+    case action(TelegramMediaAction)
     case dice(TelegramMediaDice)
-    case expiredContent(FixtureValue)
-    case game(FixtureValue)
-    case invoice(FixtureValue)
-    case poll(FixtureValue)
+    case expiredContent(TelegramMediaExpiredContent)
+    case game(TelegramMediaGame)
+    case invoice(TelegramMediaInvoice)
+    case poll(TelegramMediaPoll)
     case unsupported(FixtureValue)
-    case webFile(FixtureValue)
-    case webpage(FixtureValue)
-    case story(FixtureValue)
-    case giveaway(FixtureValue)
-    case giveawayResults(FixtureValue)
-    case paidContent(FixtureValue)
-    case todo(FixtureValue)
-    case liveStream(FixtureValue)
-    case widget(FixtureValue)
+    case webFile(TelegramMediaWebFile)
+    case webpage(TelegramMediaWebpage)
+    case story(TelegramMediaStory)
+    case giveaway(TelegramMediaGiveaway)
+    case giveawayResults(TelegramMediaGiveawayResults)
+    case paidContent(TelegramMediaPaidContent)
+    case todo(TelegramMediaTodo)
+    case liveStream(TelegramMediaLiveStream)
+    case widget(TelegramMediaWidget)
     case custom(FixtureValue)
 }
 public final class EngineMessage {

@@ -50,6 +50,17 @@ let contact = EngineMedia.contact(TelegramMediaContact(firstName: "A", lastName:
 let updatedContact = EngineMedia.fromPluginValue(edited(contact.pluginValue(in: scope), key: "phoneNumber", replacement: .string("456")), in: scope)
 if case let .contact(value)? = updatedContact { precondition(value.phoneNumber == "456") }
 else { fatalError("Expected contact") }
+let widget = EngineMedia.widget(TelegramMediaWidget(width: 20, height: 30, payload: Data([1, 2]),
+    isCopy: false, canQuery: false, backgroundQuery: false, chatData: nil, publicData: nil,
+    publicDataHash: nil, widgetId: nil, invertMedia: false))
+let changedWidget = EngineMedia.fromPluginValue(edited(widget.pluginValue(in: scope), key: "width", replacement: .number(40)), in: scope)
+if case let .widget(value)? = changedWidget {
+    precondition(value.width == 40 && value.height == 30 && value.payload == Data([1, 2]))
+} else { fatalError("Expected widget") }
+let expired = EngineMedia.expiredContent(TelegramMediaExpiredContent(data: .image))
+let changedExpired = EngineMedia.fromPluginValue(edited(expired.pluginValue(in: scope), key: "data", replacement: .number(1)), in: scope)
+if case let .expiredContent(value)? = changedExpired { precondition(value.data == .file) }
+else { fatalError("Expected expired content") }
 let attribute = ViewCountMessageAttribute(count: 2)
 let withAttribute = EngineMessage(stableId: 1, stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil,
     groupInfo: nil, threadId: nil, timestamp: 100, flags: .init(rawValue: 0), tags: .init(rawValue: 0),
