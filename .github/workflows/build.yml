@@ -16,6 +16,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  swift-hook-portable-tests:
+    name: Swift hook portable tests
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 20
+    steps:
+      - name: Checkout hook tooling
+        uses: actions/checkout@v4
+
+      - name: Test generated Swift hooks on Linux
+        shell: bash
+        env:
+          MELLOWGRAM_PORTABLE_TEST: "1"
+        run: |
+          set -euo pipefail
+          command -v python3 >/dev/null || { apt-get update && apt-get install -y python3; }
+          swiftc_path="$(command -v swiftc)"
+          host_lib="$(dirname "$swiftc_path")/../lib/swift/host"
+          tool="$RUNNER_TEMP/mellowsgram-swift-instrument"
+          "$swiftc_path" tools/swift-hooks/Instrument.swift -I "$host_lib" -L "$host_lib" \
+            -lSwiftSyntax -lSwiftParser -Xlinker -rpath -Xlinker "$host_lib" -o "$tool"
+          python3 ci/tests/test_swift_hooks.py "$tool" "$swiftc_path"
+
   swift-hook-tests:
     name: Swift hook host tests
     runs-on: macos-26

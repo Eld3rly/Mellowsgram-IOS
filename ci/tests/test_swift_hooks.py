@@ -45,6 +45,7 @@ final class Fixture: Base {
 
 MAIN = """
 import Foundation
+import Dispatch
 let registry = MellowsgramPluginHookRegistry.shared
 let fixture = Fixture()
 let selector = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("calculate__") }!.selector
@@ -207,10 +208,22 @@ def main():
         main_file.write_text(MAIN)
         plugin = root / "submodules/MellowsgramPlugins/Sources"
         executable = temp / "hook-test"
+        if os.environ.get("MELLOWGRAM_PORTABLE_TEST") == "1":
+            # Use the production hook registry and value enum without the
+            # Objective-C/JavaScriptCore-only broker on Linux.
+            native = (plugin / "PluginNative.swift").read_text()
+            value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginNativeError:")]
+            registry = native[native.index("public enum MellowsgramPluginHookPhase:"):native.index("public final class MellowsgramPluginNativeBroker")]
+            portable = temp / "PluginHookCore.swift"
+            portable.write_text("import Foundation\n" + value + registry)
+            native_source = portable
+            flags = []
+        else:
+            native_source = plugin / "PluginNative.swift"
+            flags = ["-sdk", os.environ["MELLOWGRAM_HOST_SDK"], "-target", "arm64-apple-macosx15.0", "-framework", "JavaScriptCore"]
         subprocess.run(
-            [swiftc, "-sdk", os.environ["MELLOWGRAM_HOST_SDK"], "-target", "arm64-apple-macosx15.0",
-             str(plugin / "PluginNative.swift"), str(plugin / "PluginSwiftHooks.swift"),
-             str(fixture), str(catalog), str(main_file), "-framework", "JavaScriptCore", "-o", str(executable)],
+            [swiftc, *flags, str(native_source), str(plugin / "PluginSwiftHooks.swift"),
+             str(fixture), str(catalog), str(main_file), "-o", str(executable)],
             check=True,
         )
         subprocess.run([str(executable)], check=True)
