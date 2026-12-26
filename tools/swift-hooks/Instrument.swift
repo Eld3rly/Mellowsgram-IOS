@@ -106,6 +106,60 @@ private func containsObjectType(_ source: String) -> Bool {
     return objectTypes.contains(type)
 }
 
+// Raw Postbox messages are passed through EngineMessage so generated UI code
+// never needs a new Postbox import. Collections retain their Swift shape.
+private func bridgeType(_ source: String) -> String {
+    let type = normalizedType(source)
+    if type == "Message" || type == "Postbox.Message" { return "EngineMessage" }
+    if type.hasSuffix("?") { return bridgeType(String(type.dropLast())) + "?" }
+    if type.hasPrefix("["), type.hasSuffix("]") {
+        let inner = String(type.dropFirst().dropLast())
+        if let (key, value) = dictionaryParts(inner) { return "[" + key + ":" + bridgeType(value) + "]" }
+        return "[" + bridgeType(inner) + "]"
+    }
+    return type
+}
+
+private func convertRawMessage(_ source: String, expression: String, toBridge: Bool) -> String {
+    let type = normalizedType(source)
+    if type == "Message" || type == "Postbox.Message" {
+        return toBridge ? "EngineMessage(\(expression))" : "(\(expression))._asMessage()"
+    }
+    let elementType: String
+    let operation: String
+    if type.hasSuffix("?") {
+        elementType = String(type.dropLast())
+        operation = "map"
+    } else if type.hasPrefix("["), type.hasSuffix("]") {
+        let inner = String(type.dropFirst().dropLast())
+        if let (_, value) = dictionaryParts(inner) {
+            elementType = value
+            operation = "mapValues"
+        } else {
+            elementType = inner
+            operation = "map"
+        }
+    } else {
+        return expression
+    }
+    let element = convertRawMessage(elementType, expression: "__mgElement", toBridge: toBridge)
+    guard element != "__mgElement" else { return expression }
+    return "(\(expression)).\(operation) { __mgElement in \(element) }"
+}
+
+private func encodeExpression(_ type: String, _ expression: String) -> String {
+    let value = convertRawMessage(type, expression: expression, toBridge: true)
+    return "(\(value)).pluginValue(in: __mgScope)"
+}
+
+private func decodeExpression(_ type: String, _ expression: String) -> String {
+    let converted = convertRawMessage(type, expression: "__mgDecodedValue", toBridge: false)
+    if converted == "__mgDecodedValue" {
+        return "(\(type)).fromPluginValue(\(expression), in: __mgScope)"
+    }
+    return "(\(bridgeType(type))).fromPluginValue(\(expression), in: __mgScope).map { __mgDecodedValue in \(converted) }"
+}
+
 private func quoted(_ value: String) -> String {
     return String(reflecting: value)
 }
@@ -133,6 +187,7 @@ private final class Instrumenter: SyntaxVisitor {
     var edits: [Edit] = []
     var descriptors: [Descriptor] = []
     var skipped = 0
+    var needsCoreImport = false
 
     init(source: String, path: String) {
         self.source = source
@@ -188,6 +243,9 @@ private final class Instrumenter: SyntaxVisitor {
         guard result != "Never", !result.contains("some ") else { return .skipChildren }
         let isVoid = result == "Void" || result == "()"
         let canReplaceResult = isVoid || supportedType(result)
+        if (types + [result]).contains(where: { convertRawMessage($0, expression: "__mgElement", toBridge: true) != "__mgElement" }) {
+            needsCoreImport = true
+        }
         let generic = node.genericParameterClause?.trimmedDescription ?? ""
         let whereClause = node.genericWhereClause?.trimmedDescription ?? ""
         let parametersKey = parameters.indices.map { labels[$0] + ":" + (inouts[$0] ? "inout " : "") + types[$0] }.joined(separator: ",")
@@ -203,9 +261,9 @@ private final class Instrumenter: SyntaxVisitor {
             }.joined(separator: ", ")
             return "self.\(helper)(\(args))"
         }
-        let encoded = parameters.indices.map { mutable[$0] ? "\(locals[$0]).pluginValue(in: __mgScope)" : ".null" }.joined(separator: ", ")
+        let encoded = parameters.indices.map { mutable[$0] ? encodeExpression(types[$0], locals[$0]) : ".null" }.joined(separator: ", ")
         let names = parameters.indices.map { mutable[$0] ? "__mgArg\($0)" : locals[$0] }
-        let afterArgs = parameters.indices.map { mutable[$0] ? "\(names[$0]).pluginValue(in: __mgScope)" : ".null" }.joined(separator: ", ")
+        let afterArgs = parameters.indices.map { mutable[$0] ? encodeExpression(types[$0], names[$0]) : ".null" }.joined(separator: ", ")
         let prefix = (throwsSpecifier != nil ? "try " : "") + (asyncSpecifier != nil ? "await " : "")
         var decode = ""
         for index in parameters.indices where mutable[index] {
@@ -213,7 +271,7 @@ private final class Instrumenter: SyntaxVisitor {
             let local = locals[index]
             decode += """
                 var \(name): \(types[index]) = \(local)
-                if __mgState.arguments.indices.contains(\(index)), let __mgDecoded = (\(types[index])).fromPluginValue(__mgState.arguments[\(index)], in: __mgScope) {
+                if __mgState.arguments.indices.contains(\(index)), let __mgDecoded = \(decodeExpression(types[index], "__mgState.arguments[\(index)]")) {
                     \(name) = __mgDecoded
                 }
             """
@@ -236,15 +294,15 @@ private final class Instrumenter: SyntaxVisitor {
             """
         } else if canReplaceResult {
             replacement = """
-                if let __mgReplacement = __mgState.replacement, let __mgValue = (\(result)).fromPluginValue(__mgReplacement, in: __mgScope) {
-                    let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue(in: __mgScope)\(finishArguments))
-                    return (\(result)).fromPluginValue(__mgFinal, in: __mgScope) ?? __mgValue
+                if let __mgReplacement = __mgState.replacement, let __mgValue = \(decodeExpression(result, "__mgReplacement")) {
+                    let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: \(encodeExpression(result, "__mgValue"))\(finishArguments))
+                    return \(decodeExpression(result, "__mgFinal")) ?? __mgValue
                 }
             """
             finish = """
                 let __mgValue: \(result) = \(prefix)\(call(names))
-                let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: __mgValue.pluginValue(in: __mgScope)\(finishArguments))
-                return (\(result)).fromPluginValue(__mgFinal, in: __mgScope) ?? __mgValue
+                let __mgFinal = MellowsgramPluginHookRegistry.shared.finish(__mgState, result: \(encodeExpression(result, "__mgValue"))\(finishArguments))
+                return \(decodeExpression(result, "__mgFinal")) ?? __mgValue
             """
         } else {
             replacement = ""
@@ -281,8 +339,10 @@ private final class Instrumenter: SyntaxVisitor {
             bytes.replaceSubrange(edit.start..<edit.end, with: edit.text.utf8)
         }
         let output = String(decoding: bytes, as: UTF8.self)
-        if edits.isEmpty || source.contains("import MellowsgramPlugins") { return output }
-        return "import MellowsgramPlugins\n" + output
+        if edits.isEmpty { return output }
+        let pluginImport = source.contains("import MellowsgramPlugins") ? "" : "import MellowsgramPlugins\n"
+        let coreImport = needsCoreImport && !source.contains("import TelegramCore") ? "import TelegramCore\n" : ""
+        return pluginImport + coreImport + output
     }
 }
 

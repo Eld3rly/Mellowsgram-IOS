@@ -186,6 +186,15 @@ public final class EngineMessage: Equatable {
     public func _asMessage() -> Message {
         return self.impl
     }
+
+    /// Returns an in-memory copy, or nil when the message contains a rich-text page.
+    /// Existing entity offsets cannot be reused after changing the plain text.
+    public func withUpdatedText(_ text: String) -> EngineMessage? {
+        guard text != self.text else { return self }
+        guard !self.impl.attributes.contains(where: { $0 is RichTextMessageAttribute }) else { return nil }
+        let attributes = self.impl.attributes.filter { !($0 is TextEntitiesMessageAttribute) }
+        return EngineMessage(self.impl.withUpdatedText(text).withUpdatedAttributes(attributes))
+    }
     
     public static func ==(lhs: EngineMessage, rhs: EngineMessage) -> Bool {
         if lhs.id != rhs.id {

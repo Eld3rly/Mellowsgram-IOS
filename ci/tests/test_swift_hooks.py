@@ -9,9 +9,17 @@ import tempfile
 
 
 FIXTURE = """
+enum FixtureError: Error { case failed }
+struct Message {
+    let id: Int
+    let text: String
+}
 struct EngineMessage: MellowsgramPluginSwiftBridgeValue {
     let id: Int
     let text: String
+    init(id: Int, text: String) { self.id = id; self.text = text }
+    init(_ message: Message) { self.init(id: message.id, text: message.text) }
+    func _asMessage() -> Message { Message(id: id, text: text) }
     func pluginValue(in scope: MellowsgramPluginSwiftObjectScope) -> MellowsgramPluginNativeValue {
         scope.store(self, type: "EngineMessage", fields: ["id": id.pluginValue, "text": text.pluginValue])
     }
@@ -34,10 +42,11 @@ final class Fixture: Base {
     func concurrent() async -> Int { 1 }
     func throwing() throws -> String { "ok" }
     func message(_ input: EngineMessage?) -> EngineMessage? { input }
+    func raw(_ input: [String: [Message?]]) -> [String: [Message?]] { input }
     func messages(_ input: [String: [EngineMessage?]]) -> [String: [EngineMessage?]] { input }
     func genericSpelling(_ input: Dictionary<String, Array<Optional<EngineMessage>>>) -> Optional<EngineMessage> { input["x"]?.first ?? nil }
     func update(_ input: inout EngineMessage) { input = EngineMessage(id: input.id, text: input.text + "!") }
-    func failingMessage() throws -> EngineMessage? { throw NSError(domain: "test", code: 1) }
+    func failingMessage() throws -> EngineMessage? { throw FixtureError.failed }
     func generic<T>(_ value: T) -> T { value }
     override func value(_ input: Int) -> Int { super.value(input) + 1 }
 }
@@ -152,6 +161,15 @@ let beforeMessage = registry.register(pluginId: "a", className: owner, selector:
 }
 precondition(fixture.message(EngineMessage(id: 42, text: "hello"))?.text == "before")
 registry.remove(beforeMessage)
+let rawEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("raw__") }!
+precondition(rawEntry.canReplaceResult && rawEntry.requiresMessageRead)
+let rawToken = registry.register(pluginId: "a", className: owner, selector: rawEntry.selector, phase: .after) { context in
+    guard case let .dictionary(values)? = context.result,
+          case let .array(items)? = values["key"] else { return .unchanged }
+    return .result(.dictionary(["key": .array([edit(items[0], "text", .string("raw changed")), .null])]))
+}
+precondition(fixture.raw(["key": [Message(id: 1, text: "one"), nil]])["key"]?[0]?.text == "raw changed")
+registry.remove(rawToken)
 let arrayEntry = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.hasPrefix("messages__") }!
 precondition(arrayEntry.canReplaceResult && arrayEntry.requiresMessageRead)
 let arrayToken = registry.register(pluginId: "a", className: owner, selector: arrayEntry.selector, phase: .after) { _ in .unchanged }
@@ -202,7 +220,7 @@ def main():
         assert re.search(r'calculate__[0-9a-f]+', entries)
         assert re.search(r'generic__[0-9a-f]+', entries)
         # Compile and exercise the real runtime together with generated wrappers.
-        fixture.write_text(generated.replace("import MellowsgramPlugins\n", "", 1))
+        fixture.write_text(generated.replace("import MellowsgramPlugins\n", "", 1).replace("import TelegramCore\n", "", 1))
         catalog.write_text(entries.replace("import MellowsgramPlugins\n", "", 1))
         main_file = temp / "main.swift"
         main_file.write_text(MAIN)
