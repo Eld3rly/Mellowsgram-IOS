@@ -144,7 +144,7 @@ private func convertRawMessage(_ source: String, expression: String, toBridge: B
     }
     let element = convertRawMessage(elementType, expression: "__mgElement", toBridge: toBridge)
     guard element != "__mgElement" else { return expression }
-    return "(\(expression)).\(operation) { __mgElement in \(element) }"
+    return "(\(expression)).\(operation)({ __mgElement in \(element) })"
 }
 
 private func encodeExpression(_ type: String, _ expression: String) -> String {
@@ -157,7 +157,7 @@ private func decodeExpression(_ type: String, _ expression: String) -> String {
     if converted == "__mgDecodedValue" {
         return "(\(type)).fromPluginValue(\(expression), in: __mgScope)"
     }
-    return "(\(bridgeType(type))).fromPluginValue(\(expression), in: __mgScope).map { __mgDecodedValue in \(converted) }"
+    return "(\(bridgeType(type))).fromPluginValue(\(expression), in: __mgScope).map({ __mgDecodedValue in \(converted) })"
 }
 
 private func quoted(_ value: String) -> String {

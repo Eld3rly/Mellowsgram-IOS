@@ -65,6 +65,7 @@ let throwSelector = MellowsgramGeneratedHookCatalog.entries.first { $0.selector.
 registry.setExperimentalSwiftHooksEnabled(true)
 _ = registry.register(pluginId: "a", className: owner, selector: asyncSelector, phase: .after) { _ in .result(.number(7)) }
 _ = registry.register(pluginId: "a", className: owner, selector: throwSelector, phase: .after) { _ in .result(.string("changed")) }
+registry.setExperimentalSwiftHooksEnabled(false)
 let before = registry.register(pluginId: "a", className: owner, selector: selector, phase: .before) { _ in
     .arguments([.number(5)])
 }

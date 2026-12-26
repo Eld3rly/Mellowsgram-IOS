@@ -35,7 +35,7 @@ extension EngineMessage.Id: @retroactive MellowsgramPluginSwiftBridgeValue {
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> EngineMessage.Id? {
         guard case let .dictionary(fields) = value, fields.count == 4,
               fields["$type"] == .string("MessageId"),
-              let peerValue = fields["peerId"], let peer = PeerId.fromPluginValue(peerValue, in: scope),
+              let peerValue = fields["peerId"], let peer = EnginePeer.Id.fromPluginValue(peerValue, in: scope),
               let namespaceValue = fields["namespace"], let namespace = Int32.fromPluginValue(namespaceValue),
               let idValue = fields["id"], let id = Int32.fromPluginValue(idValue) else { return nil }
         return EngineMessage.Id(peerId: peer, namespace: namespace, id: id)
