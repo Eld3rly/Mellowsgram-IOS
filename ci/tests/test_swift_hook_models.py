@@ -15,7 +15,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         temp = Path(directory)
         native = (plugins / "PluginNative.swift").read_text()
-        value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginValueCodec:")]
+        value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginValueCodec {")]
         registry = native[native.index("public enum MellowsgramPluginHookPhase:"):native.index("public final class MellowsgramPluginNativeBroker")]
         core = temp / "PluginHookCore.swift"
         core.write_text("import Foundation\n" + value + registry)

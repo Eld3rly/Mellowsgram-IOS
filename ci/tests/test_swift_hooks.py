@@ -273,7 +273,7 @@ def main():
             # Use the production hook registry and value enum without the
             # Objective-C/JavaScriptCore-only broker on Linux.
             native = (plugin / "PluginNative.swift").read_text()
-            value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginValueCodec:")]
+            value = native[native.index("public enum MellowsgramPluginNativeValue:"):native.index("public enum MellowsgramPluginValueCodec {")]
             registry = native[native.index("public enum MellowsgramPluginHookPhase:"):native.index("public final class MellowsgramPluginNativeBroker")]
             portable = temp / "PluginHookCore.swift"
             portable.write_text("import Foundation\n" + value + registry)
