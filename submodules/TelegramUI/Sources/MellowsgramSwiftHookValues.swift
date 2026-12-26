@@ -438,7 +438,7 @@ private func encodeAttribute(_ attribute: EngineMessage.Attribute, _ scope: Mell
         fields = ["kind": .string("forwardCount")]
         fields["count"] = pluginEncodeValue(value.count, scope)
     case let value as ForwardOptionsMessageAttribute:
-        fields = ["kind": .string("forwardHideNames")]
+        fields = ["kind": .string("forwardOptions")]
         fields["hideNames"] = pluginEncodeValue(value.hideNames, scope)
         fields["hideCaptions"] = pluginEncodeValue(value.hideCaptions, scope)
     case let value as InlineBotMessageAttribute:
@@ -477,7 +477,7 @@ private func encodeAttribute(_ attribute: EngineMessage.Attribute, _ scope: Mell
         fields = ["kind": .string("textEntities")]
         fields["entities"] = pluginEncodeValue(value.entities, scope)
     case let value as PendingProcessingMessageAttribute:
-        fields = ["kind": .string("wasScheduled")]
+        fields = ["kind": .string("pendingProcessing")]
         fields["approximateCompletionTime"] = pluginEncodeValue(value.approximateCompletionTime, scope)
     case let value as OutgoingChatContextResultMessageAttribute:
         fields = ["kind": .string("outgoingContext")]
