@@ -969,7 +969,7 @@ extension UserPresenceStatus: @retroactive MellowsgramPluginSwiftBridgeValue {
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
         guard case let .dictionary(fields) = value, fields["$type"] == .string("UserPresenceStatus"),
               case let .string(kind)? = fields["kind"] else { return nil }
-        if kind == "none", fields.count == 2 { return .none }
+        if kind == "none", fields.count == 2 { return UserPresenceStatus.none }
         guard fields.count == 3 else { return nil }
         if kind == "present", let field = fields["until"], let until = Int32.fromPluginValue(field) { return .present(until: until) }
         guard let field = fields["isHidden"], let hidden = Bool.fromPluginValue(field) else { return nil }

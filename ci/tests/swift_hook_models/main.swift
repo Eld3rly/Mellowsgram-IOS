@@ -9,6 +9,12 @@ func edited(_ value: MellowsgramPluginNativeValue, key: String, replacement: Mel
 }
 
 let scope = MellowsgramPluginSwiftObjectScope()
+let noPresence = UserPresenceStatus.none
+if case .none? = UserPresenceStatus.fromPluginValue(noPresence.pluginValue(in: scope), in: scope) {
+} else { fatalError("Expected a present enum value for the none status") }
+let presence = TelegramUserPresence(status: .present(until: 123), lastActivity: 42)
+let presenceCopy = TelegramUserPresence.fromPluginValue(presence.pluginValue(in: scope), in: scope)
+precondition(presenceCopy?.lastActivity == 42)
 let peerId = PeerId(123)
 let id = MessageId(peerId: peerId, namespace: 0, id: 42)
 let index = MessageIndex(id: id, timestamp: 100)
