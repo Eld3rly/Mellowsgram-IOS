@@ -86,7 +86,7 @@ extension EngineMessage.AssociatedThreadInfo: @retroactive MellowsgramPluginSwif
                      "icon": self.icon.pluginValue, "iconColor": self.iconColor.pluginValue, "isClosed": self.isClosed.pluginValue])
     }
 
-    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
+    public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> EngineMessage.AssociatedThreadInfo? {
         guard case let .dictionary(fields) = value, fields.count == 5,
               fields["$type"] == .string("AssociatedThreadInfo"),
               let titleValue = fields["title"], let title = String.fromPluginValue(titleValue),
@@ -862,7 +862,7 @@ extension TelegramUserPresence: @retroactive MellowsgramPluginSwiftBridgeValue {
 
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> TelegramUserPresence? {
         guard case let .dictionary(fields) = value, fields.count == 3, fields["$type"] == .string("TelegramUserPresence"),
-              let status = read(fields, "status", like: UserPresenceStatus.none, scope),
+              let status = read(fields, "status", like: UserPresenceStatus.none as UserPresenceStatus, scope),
               let activity = read(fields, "lastActivity", like: Int32(0), scope) else { return nil }
         return TelegramUserPresence(status: status, lastActivity: activity)
     }
@@ -883,7 +883,7 @@ extension EnginePeer.Presence: @retroactive MellowsgramPluginSwiftBridgeValue {
 
     public static func fromPluginValue(_ value: MellowsgramPluginNativeValue, in scope: MellowsgramPluginSwiftObjectScope) -> Self? {
         guard case let .dictionary(fields) = value, fields.count == 3, fields["$type"] == .string("EnginePeerPresence"),
-              let status = read(fields, "status", like: UserPresenceStatus.none, scope),
+              let status = read(fields, "status", like: UserPresenceStatus.none as UserPresenceStatus, scope),
               let activity = read(fields, "lastActivity", like: Int32(0), scope) else { return nil }
         let result: Status
         switch status {
