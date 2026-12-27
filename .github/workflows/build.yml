@@ -146,7 +146,9 @@ jobs:
           "$swiftc_path" -target arm64-apple-ios15.0 -sdk "$ios_sdk_path" -typecheck submodules/MellowsgramPlugins/Sources/PluginPackage.swift
           "$swiftc_path" -target arm64-apple-ios15.0 -sdk "$ios_sdk_path" -typecheck -warnings-as-errors submodules/MellowsgramPlugins/Sources/PluginLocalMedia.swift
           media_tests="$RUNNER_TEMP/plugin-local-media-tests"
-          "$swiftc_path" -parse-as-library -warnings-as-errors submodules/MellowsgramPlugins/Sources/PluginLocalMedia.swift ci/tests/PluginLocalMediaTests.swift -o "$media_tests"
+          macos_sdk_path="$(xcrun --sdk macosx --show-sdk-path)"
+          "$swiftc_path" -sdk "$macos_sdk_path" -target arm64-apple-macosx15.0 -parse-as-library -warnings-as-errors \
+            submodules/MellowsgramPlugins/Sources/PluginLocalMedia.swift ci/tests/PluginLocalMediaTests.swift -o "$media_tests"
           "$media_tests"
           for source in \
             submodules/Display/Source/ReservedArea.swift \
