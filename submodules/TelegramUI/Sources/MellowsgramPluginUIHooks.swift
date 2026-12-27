@@ -88,6 +88,31 @@ func mellowsgramProjectMessage(_ message: Message, context: AccountContext) -> M
     return result
 }
 
+private final class MellowsgramPluginImageCache {
+    static let shared = MellowsgramPluginImageCache()
+    private let lock = NSLock()
+    private let boxes = NSMapTable<MediaBox, NSCache<NSString, NSNumber>>(
+        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory
+    )
+
+    func store(_ data: Data, resource: LocalFileMediaResource, in box: MediaBox) {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        let cache: NSCache<NSString, NSNumber>
+        if let existing = self.boxes.object(forKey: box) {
+            cache = existing
+        } else {
+            cache = NSCache<NSString, NSNumber>()
+            cache.countLimit = 256
+            self.boxes.setObject(cache, forKey: box)
+        }
+        let key = String(resource.fileId) as NSString
+        guard cache.object(forKey: key) == nil else { return }
+        box.storeResourceData(resource.id, data: data)
+        cache.setObject(NSNumber(value: true), forKey: key)
+    }
+}
+
 /// Accept bounded image data supplied by a plugin, without exposing file paths.
 private func mellowsgramPluginLocalImage(_ data: Data, context: AccountContext) -> TelegramMediaImage? {
     guard !data.isEmpty, data.count <= 64 * 1024,
@@ -101,7 +126,7 @@ private func mellowsgramPluginLocalImage(_ data: Data, context: AccountContext) 
     let bits = digest.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
     let id = Int64(bitPattern: bits)
     let resource = LocalFileMediaResource(fileId: id, size: Int64(data.count))
-    context.account.postbox.mediaBox.storeResourceData(resource.id, data: data)
+    MellowsgramPluginImageCache.shared.store(data, resource: resource, in: context.account.postbox.mediaBox)
     let representation = TelegramMediaImageRepresentation(
         dimensions: PixelDimensions(width: Int32(width.intValue), height: Int32(height.intValue)),
         resource: resource, progressiveSizes: [], immediateThumbnailData: nil
