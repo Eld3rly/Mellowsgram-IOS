@@ -1,5 +1,5 @@
 import Foundation
-import JavaScriptCore
+@preconcurrency import JavaScriptCore
 
 @objc private protocol MellowsgramPluginHostExports: JSExport {
     func on(_ event: String, _ callback: JSValue)
@@ -61,7 +61,9 @@ private final class MellowsgramPluginHost: NSObject, MellowsgramPluginHostExport
     func mediaCancel(_ token: String) -> Bool { self.runtime?.mediaCancel(token: token) ?? false }
 }
 
-final class MellowsgramPluginRuntime {
+// JavaScriptCore state is confined to the runtime's serial queue. The active
+// flag is protected by stateLock when accessed from other queues.
+final class MellowsgramPluginRuntime: @unchecked Sendable {
     // Accessed only on the JavaScript queue.
     private var uiHookDepth = 0
     private static let bootstrap = """
