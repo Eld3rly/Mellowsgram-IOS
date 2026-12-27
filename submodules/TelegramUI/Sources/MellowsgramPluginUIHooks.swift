@@ -60,7 +60,9 @@ func mellowsgramProjectMessage(_ message: Message, context: AccountContext) -> M
         let original = EngineMessage(result).pluginValue(in: scope)
         let value = manager.applyUIHook(.messageRender, value: original)
         if let updated = EngineMessage.fromPluginValue(value, in: scope), updated.id == result.id {
-            result = updated._asMessage()
+            // The history list is sorted by the original timestamp. A UI
+            // projection must keep that index stable for list diffing.
+            result = updated._asMessage().withUpdatedTimestamp(message.timestamp)
         }
     }
     if manager.hasUIHook(.mediaResolve) {
