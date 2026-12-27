@@ -4,20 +4,19 @@ import ContextUI
 import AccountContext
 import CryptoKit
 import ImageIO
-import Postbox
 import TelegramCore
 import MellowsgramPlugins
 
-private func pluginMessageKey(_ id: MessageId) -> String {
+private func pluginMessageKey(_ id: EngineMessage.Id) -> String {
     return "\(id.peerId.toInt64()):\(id.namespace):\(id.id)"
 }
 
-func mellowsgramProjectHistory(_ entries: [MessageHistoryEntry]) -> [MessageHistoryEntry] {
+func mellowsgramProjectHistory(_ entries: [EngineRawMessageHistoryEntry]) -> [EngineRawMessageHistoryEntry] {
     let manager = MellowsgramPluginManager.shared
     guard !entries.isEmpty, manager.hasUIHook(.historyProject) else { return entries }
     // The bridge limits arrays to 256 elements. History entries must remain
     // sorted for the list diff, so plugins can only select entries here.
-    var result: [MessageHistoryEntry] = []
+    var result: [EngineRawMessageHistoryEntry] = []
     for start in stride(from: 0, to: entries.count, by: 128) {
         let chunk = Array(entries[start ..< min(start + 128, entries.count)])
         let snapshots: [MellowsgramPluginNativeValue] = chunk.map { entry in
@@ -50,7 +49,7 @@ func mellowsgramProjectHistory(_ entries: [MessageHistoryEntry]) -> [MessageHist
     return result
 }
 
-func mellowsgramProjectMessage(_ message: Message, context: AccountContext) -> Message {
+func mellowsgramProjectMessage(_ message: EngineRawMessage, context: AccountContext) -> EngineRawMessage {
     let manager = MellowsgramPluginManager.shared
     guard manager.hasUIHook(.messageRender) || manager.hasUIHook(.mediaResolve) else { return message }
     var result = message
@@ -91,25 +90,19 @@ func mellowsgramProjectMessage(_ message: Message, context: AccountContext) -> M
 private final class MellowsgramPluginImageCache {
     static let shared = MellowsgramPluginImageCache()
     private let lock = NSLock()
-    private let boxes = NSMapTable<MediaBox, NSCache<NSString, NSNumber>>(
-        keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory
-    )
+    private let entries: NSCache<NSString, NSNumber> = {
+        let cache = NSCache<NSString, NSNumber>()
+        cache.countLimit = 256
+        return cache
+    }()
 
-    func store(_ data: Data, resource: LocalFileMediaResource, in box: MediaBox) {
+    func store(_ data: Data, resource: LocalFileMediaResource, context: AccountContext) {
         self.lock.lock()
         defer { self.lock.unlock() }
-        let cache: NSCache<NSString, NSNumber>
-        if let existing = self.boxes.object(forKey: box) {
-            cache = existing
-        } else {
-            cache = NSCache<NSString, NSNumber>()
-            cache.countLimit = 256
-            self.boxes.setObject(cache, forKey: box)
-        }
-        let key = String(resource.fileId) as NSString
-        guard cache.object(forKey: key) == nil else { return }
-        box.storeResourceData(resource.id, data: data)
-        cache.setObject(NSNumber(value: true), forKey: key)
+        let key = "\(context.account.peerId.toInt64()):\(resource.fileId)" as NSString
+        guard self.entries.object(forKey: key) == nil else { return }
+        context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data)
+        self.entries.setObject(NSNumber(value: true), forKey: key)
     }
 }
 
@@ -126,17 +119,17 @@ private func mellowsgramPluginLocalImage(_ data: Data, context: AccountContext) 
     let bits = digest.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
     let id = Int64(bitPattern: bits)
     let resource = LocalFileMediaResource(fileId: id, size: Int64(data.count))
-    MellowsgramPluginImageCache.shared.store(data, resource: resource, in: context.account.postbox.mediaBox)
+    MellowsgramPluginImageCache.shared.store(data, resource: resource, context: context)
     let representation = TelegramMediaImageRepresentation(
         dimensions: PixelDimensions(width: Int32(width.intValue), height: Int32(height.intValue)),
         resource: resource, progressiveSizes: [], immediateThumbnailData: nil
     )
-    return TelegramMediaImage(imageId: MediaId(namespace: Namespaces.Media.LocalFile, id: id),
+    return TelegramMediaImage(imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: id),
         representations: [representation], immediateThumbnailData: nil,
         reference: nil, partialReference: nil, flags: [])
 }
 
-func mellowsgramPluginChatLifecycle(_ phase: String, peerId: PeerId?, threadId: Int64?) {
+func mellowsgramPluginChatLifecycle(_ phase: String, peerId: EnginePeer.Id?, threadId: Int64?) {
     let manager = MellowsgramPluginManager.shared
     guard manager.hasUIHook(.chatLifecycle) else { return }
     _ = manager.applyUIHook(.chatLifecycle, value: .dictionary([
@@ -147,7 +140,7 @@ func mellowsgramPluginChatLifecycle(_ phase: String, peerId: PeerId?, threadId: 
 }
 
 /// Keep native actions intact when a plugin changes the menu ordering or title.
-func mellowsgramProjectMessageActions(_ actions: [ContextMenuItem], messageId: MessageId) -> [ContextMenuItem] {
+func mellowsgramProjectMessageActions(_ actions: [ContextMenuItem], messageId: EngineMessage.Id) -> [ContextMenuItem] {
     let manager = MellowsgramPluginManager.shared
     guard manager.hasUIHook(.messageActions) else { return actions }
     let snapshots: [MellowsgramPluginNativeValue] = actions.enumerated().map { index, item in
