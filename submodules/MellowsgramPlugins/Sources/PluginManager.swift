@@ -80,6 +80,7 @@ public final class MellowsgramPluginManager {
     private let lock = NSLock()
     private let storageLock = NSLock()
     private let directory: URL
+    private let localMediaStore: MellowsgramPluginLocalMediaStore
     private var packages: [String: MellowsgramPluginPackage] = [:]
     private var enabledIds = Set<String>()
     private var fullAccessIds = Set<String>()
@@ -103,6 +104,7 @@ public final class MellowsgramPluginManager {
 
     public typealias UIHandler = (MellowsgramPluginUIRequest, @escaping (Any) -> Void) -> Void
     private var uiHandler: UIHandler?
+    private var uiCancelHandler: ((String) -> Void)?
     private var pendingUI: [String: [String: (Any) -> Void]] = [:]
 
     public var snapshots: Signal<[MellowsgramPluginSnapshot], NoError> {
@@ -116,6 +118,7 @@ public final class MellowsgramPluginManager {
     private init() {
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         self.directory = support.appendingPathComponent("Mellowsgram/Plugins", isDirectory: true)
+        self.localMediaStore = MellowsgramPluginLocalMediaStore(directory: support.appendingPathComponent("Mellowsgram/Plugins", isDirectory: true))
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
         if let data = try? Data(contentsOf: self.directory.appendingPathComponent("enabled.json")),
            let ids = try? JSONDecoder().decode([String].self, from: data) {
@@ -381,15 +384,83 @@ public final class MellowsgramPluginManager {
         self.uiHooksChangedPromise.set(0)
     }
 
+    public func requestHistoryProjectionRefresh() {
+        self.uiHooksChangedPromise.set(0)
+    }
+
+    public func localMedia(token: String, pluginId: String) -> MellowsgramPluginLocalMedia? {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .localMedia) else { return nil }
+        return self.localMediaStore.resolve(token: token, pluginId: pluginId)
+    }
+
+    private func localMediaRuntimeActive(pluginId: String) -> Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.runtimes[pluginId] != nil && self.enabledIds.contains(pluginId)
+    }
+
+    private func checkLocalMediaImport(_ result: [String: Any], pluginId: String) throws -> [String: Any] {
+        guard self.localMediaRuntimeActive(pluginId: pluginId) else {
+            if let token = result["token"] as? String { _ = self.localMediaStore.remove(token: token, pluginId: pluginId) }
+            throw CocoaError(.userCancelled)
+        }
+        self.requestHistoryProjectionRefresh()
+        return result
+    }
+
+    func importLocalMedia(_ url: URL, kind: String, pluginId: String) async throws -> [String: Any] {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .localMedia) else { throw CocoaError(.userCancelled) }
+        let result = try await self.localMediaStore.importFile(url, kind: kind, pluginId: pluginId)
+        return try self.checkLocalMediaImport(result, pluginId: pluginId)
+    }
+
+    func beginLocalMedia(kind: String, name: String, pluginId: String) -> String? {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .localMedia) else { return nil }
+        return self.localMediaStore.begin(pluginId: pluginId, kind: kind, name: name)
+    }
+
+    func appendLocalMedia(token: String, base64: String, pluginId: String) -> Bool {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .localMedia) else { return false }
+        return self.localMediaStore.append(token: token, pluginId: pluginId, base64: base64)
+    }
+
+    func finishLocalMedia(token: String, pluginId: String) async throws -> [String: Any] {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .localMedia) else { throw CocoaError(.userCancelled) }
+        let result = try await self.localMediaStore.finish(token: token, pluginId: pluginId)
+        return try self.checkLocalMediaImport(result, pluginId: pluginId)
+    }
+
+    func cancelLocalMedia(token: String, pluginId: String) -> Bool {
+        return self.localMediaStore.cancel(token: token, pluginId: pluginId)
+    }
+
+    func cancelStagedLocalMedia(pluginId: String) {
+        self.localMediaStore.cancelStaged(pluginId: pluginId)
+    }
+
+    func listLocalMedia(pluginId: String) -> [[String: Any]] {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .localMedia) else { return [] }
+        return self.localMediaStore.list(pluginId: pluginId)
+    }
+
+    func removeLocalMedia(token: String, pluginId: String) -> Bool {
+        guard self.permissionAllowed(pluginId: pluginId, permission: .localMedia) else { return false }
+        let removed = self.localMediaStore.remove(token: token, pluginId: pluginId)
+        if removed { self.requestHistoryProjectionRefresh() }
+        return removed
+    }
+
     public func hasUIHook(_ hook: MellowsgramPluginUIHook) -> Bool {
         return !self.safetyCoordinator.current.safeModeEnabled
             && self.hookRegistry.hasHooks(className: MellowsgramPluginUIHook.className, selector: hook.selector)
     }
 
     /// The caller validates the returned value against its presentation model.
-    public func applyUIHook(_ hook: MellowsgramPluginUIHook, value: MellowsgramPluginNativeValue) -> MellowsgramPluginNativeValue {
+    public func applyUIHook(_ hook: MellowsgramPluginUIHook, value: MellowsgramPluginNativeValue,
+                            context: MellowsgramPluginNativeValue? = nil) -> MellowsgramPluginNativeValue {
         guard self.hasUIHook(hook) else { return value }
-        return self.invokeHook(className: MellowsgramPluginUIHook.className, selector: hook.selector, arguments: [value]) { $0.first } ?? value
+        let arguments = context.map { [value, $0] } ?? [value]
+        return self.invokeHook(className: MellowsgramPluginUIHook.className, selector: hook.selector, arguments: arguments) { $0.first } ?? value
     }
 
     /// Stable Swift hook points call this wrapper instead of exposing arbitrary
@@ -406,8 +477,9 @@ public final class MellowsgramPluginManager {
         let finish: (Any) -> Void = { [weak self] value in
             guard let self else { return }
             self.lock.lock()
-            self.pendingUI[request.pluginId]?.removeValue(forKey: request.id)
+            let pending = self.pendingUI[request.pluginId]?.removeValue(forKey: request.id)
             self.lock.unlock()
+            guard pending != nil else { return }
             completion(value)
         }
         self.pendingUI[request.pluginId, default: [:]][request.id] = finish
@@ -417,20 +489,34 @@ public final class MellowsgramPluginManager {
             return
         }
         DispatchQueue.main.async {
+            self.lock.lock()
+            let pending = self.pendingUI[request.pluginId]?[request.id] != nil
+            self.lock.unlock()
+            guard pending else { return }
             handler(request, finish)
         }
     }
 
     private func cancelUI(pluginId: String) {
         self.lock.lock()
-        let completions: [(Any) -> Void] = self.pendingUI.removeValue(forKey: pluginId).map { Array($0.values) } ?? []
+        let completions = self.pendingUI[pluginId].map { Array($0) } ?? []
+        let cancelHandler = self.uiCancelHandler
         self.lock.unlock()
-        for completion in completions { completion(["cancelled": true]) }
+        for (id, completion) in completions {
+            completion(["cancelled": true])
+            if let cancelHandler { DispatchQueue.main.async { cancelHandler(id) } }
+        }
     }
 
     public func setUIHandler(_ handler: UIHandler?) {
         self.lock.lock()
         self.uiHandler = handler
+        self.lock.unlock()
+    }
+
+    public func setUICancelHandler(_ handler: ((String) -> Void)?) {
+        self.lock.lock()
+        self.uiCancelHandler = handler
         self.lock.unlock()
     }
 
@@ -448,6 +534,7 @@ public final class MellowsgramPluginManager {
         previous?.stop()
         self.cancelUI(pluginId: id)
         self.nativeBroker.releaseAll(pluginId: id)
+        self.localMediaStore.removeAll(pluginId: id)
         try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(id).appendingPathExtension("plugin"))
         self.storageLock.lock()
         try? FileManager.default.removeItem(at: self.directory.appendingPathComponent(id).appendingPathExtension("json"))

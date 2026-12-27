@@ -1,0 +1,48 @@
+/* mellowsgram-plugin
+{
+  "id": "example.local-history",
+  "name": "Local History Example",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Adds local notes and photos to a chat without sending them to Telegram.",
+  "permissions": ["hooks.methods", "messages.read", "ui.menu", "ui.dialogs", "storage", "media.local"]
+}
+*/
+
+let notes = Mellowsgram.storage.get("notes") || {};
+const save = () => {
+  Mellowsgram.storage.set("notes", notes);
+  Mellowsgram.history.refresh();
+};
+
+function add(peerId, fields) {
+  const timestamp = Math.floor(Date.now() / 1000);
+  const localId = "note-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+  (notes[peerId] || (notes[peerId] = [])).push({localId, timestamp, incoming: true, ...fields});
+  save();
+}
+
+Mellowsgram.hooks.add({
+  name: "history.project",
+  handler: ({value, context}) => {
+    const local = context && notes[context.peerId];
+    if (!local) return undefined;
+    const rows = local.filter(note =>
+      (context.localFrom == null || note.timestamp >= context.localFrom) &&
+      (context.localUntil == null || note.timestamp < context.localUntil));
+    return [...value, ...rows.slice(0, 256 - value.length)];
+  }
+});
+
+// Open the context menu of a regular message to access these actions.
+Mellowsgram.menu.add("note", "Add local note", {icon: "note.text"});
+Mellowsgram.on("menu.note", async ({peerId}) => {
+  const text = await Mellowsgram.ui.prompt({title: "Local note", placeholder: "Note text"});
+  if (typeof text === "string" && text.trim()) add(peerId, {text: text.trim()});
+});
+
+Mellowsgram.menu.add("photo", "Add local photo", {icon: "photo"});
+Mellowsgram.on("menu.photo", async ({peerId}) => {
+  const photo = await Mellowsgram.media.pick("photo", {title: "Select a local photo"});
+  if (photo) add(peerId, {text: "", localMedia: photo.token});
+});

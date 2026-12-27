@@ -26,6 +26,7 @@ private func pluginPermissionText(_ permission: MellowsgramPluginPermission, lan
     case .nativeFullAccess: return pluginText("Full native access", "Полный native-доступ", languageCode: languageCode)
     case .uiDialogs: return pluginText("Dialogs and prompts", "Диалоги и запросы", languageCode: languageCode)
     case .uiCustom: return pluginText("Custom plugin forms", "Формы плагина", languageCode: languageCode)
+    case .localMedia: return pluginText("Local media files", "Локальные медиафайлы", languageCode: languageCode)
     }
 }
 

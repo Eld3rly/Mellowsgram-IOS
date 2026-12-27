@@ -13,10 +13,11 @@ public enum MellowsgramPluginPermission: String, Codable, CaseIterable, Equatabl
     case nativeFullAccess = "native.fullAccess"
     case uiDialogs = "ui.dialogs"
     case uiCustom = "ui.custom"
+    case localMedia = "media.local"
 
     public var isDangerous: Bool {
         switch self {
-        case .messagesRead, .messagesSend, .mtprotoIntercept, .network, .hooksMethods, .nativeReflection, .nativeFullAccess, .uiDialogs, .uiCustom: return true
+        case .messagesRead, .messagesSend, .mtprotoIntercept, .network, .hooksMethods, .nativeReflection, .nativeFullAccess, .uiDialogs, .uiCustom, .localMedia: return true
         case .menu, .settings, .storage: return false
         }
     }
@@ -35,6 +36,7 @@ public enum MellowsgramPluginPermission: String, Codable, CaseIterable, Equatabl
         case .nativeFullAccess: return "Full Mellowsgram runtime access, including native handles and hook registry"
         case .uiDialogs: return "Show alerts, confirmations, and text prompts"
         case .uiCustom: return "Show declarative plugin forms and controls"
+        case .localMedia: return "Import, create and display local media files"
         }
     }
 

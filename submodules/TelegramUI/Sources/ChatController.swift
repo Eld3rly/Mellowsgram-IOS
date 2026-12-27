@@ -7811,10 +7811,21 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     if let target {
                         self.chatDisplayNode.historyNode.requestMessageUpdate(target)
                     } else {
+                        MellowsgramPluginManager.shared.requestHistoryProjectionRefresh()
                         self.chatDisplayNode.historyNode.mellowsgramRefreshVisibleMessages()
                     }
                 }
                 return .null
+            }
+            if kind == "chat" {
+                methods["refreshHistory"] = { [weak self] args in
+                    guard args.isEmpty else { throw MellowsgramPluginNativeError.unsupportedArguments }
+                    DispatchQueue.main.async {
+                        guard let self, self.isAppeared, self.chatLocation.peerId == peerId else { return }
+                        MellowsgramPluginManager.shared.requestHistoryProjectionRefresh()
+                    }
+                    return .null
+                }
             }
         }
         return MellowsgramPluginProvidedObject(className: "TelegramUI." + kind, object: NSObject(), methods: methods)

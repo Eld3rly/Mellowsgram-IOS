@@ -42,6 +42,7 @@ Unknown permissions, malformed settings, and unsupported API versions cause inst
 | `native.fullAccess` | Full Mellowsgram runtime broker and hook-registry access | **Critical** |
 | `ui.dialogs` | Show alerts and text prompts | Yes |
 | `ui.custom` | Show declarative plugin forms | Yes |
+| `media.local` | Import, create and display plugin-owned local media | Yes |
 
 When a plugin requests dangerous permissions, the installation dialog warns the user to verify its publisher. The information button repeats the full permission list. Plugins do not get network access just because they can read messages or intercept MTProto.
 
@@ -140,14 +141,26 @@ Use `Mellowsgram.hooks.add({name, handler})` with `hooks.methods` and `messages.
 
 | Name | Value and behavior |
 | --- | --- |
-| `history.project` | Array of `{key, text, timestamp, authorId, incoming}`. Return a subset using the original keys. The client preserves chronological order for its history list. Processing is in chunks of 128. |
+| `history.project` | Array of `{key, text, timestamp, authorId, incoming}`. Return original keys or new local descriptors. The client orders rows by timestamp. Processing is in chunks of 128. |
 | `message.render` | Scoped `EngineMessage` snapshot. Return a modified snapshot with its `$ref` intact. The same field and validation rules as the Swift message bridge apply. The original timestamp and ID are retained to keep history sorted. |
 | `message.status` | `{messageKey, status, dateText}`. Change the displayed date or outgoing status to `sent`, `read`, `sending` or `failed`. Incoming status remains incoming. |
 | `message.actions` | Array of `{id, title}` descriptors. Keep, reorder, rename or omit native entries. Append `{id: "plugin:your.id.action", title, icon}` for a new action. Listen for `message.action` with `{id, messageKey}`. Events are delivered to plugins with message and menu permission, so use a unique ID. |
 | `chat.lifecycle` | Observational `{phase, peerId, threadId}`. Phases are `open`, `update` and `close`. Updates can occur more than once during history layout. Returned values are ignored. |
-| `media.resolve` | `{messageKey, media}` with scoped media snapshots. Return a reordered or edited `media` array, or `imageBytes: {$bytes: "base64"}` to display a local image. Image data is limited to 64 KiB and 4096 pixels per side. Invalid replacements are ignored. |
+| `media.resolve` | `{messageKey, media}` with scoped media snapshots. Return a reordered or edited `media` array, `localMedia: token` for a plugin-owned file, or `imageBytes: {$bytes: "base64"}` for a small local image. Inline image data is limited to 64 KiB and 4096 pixels per side. Invalid replacements are ignored. |
 
 A message key is a string in `peerId:namespace:id` format. Peer and thread IDs are decimal strings. Scoped references are valid only during the callback. UI hooks can run frequently, so keep handlers short. See [the complete example](../examples/ui-hooks.plugin).
+
+### Local history and media
+
+The `history.project` handler also receives `context: {peerId, threadId, localFrom, localUntil}`. The last two fields delimit the chunk's timestamp range, with an inclusive lower bound and exclusive upper bound. A null bound is open. Append a descriptor such as `{localId: "note-1", text: "Hello", timestamp: 1790000000, incoming: true}` to insert a local row. Use a unique, stable `localId` per plugin and chat. The client derives the native message ID and stable ID from that identity. Timestamps are integer Unix seconds. Set `kind: "separator"` for a service-style divider. An optional `authorId` selects a peer already available in the loaded history. An optional `localMedia` token attaches a plugin-owned resource. These rows exist only in the presentation layer and are never sent to Telegram. Rows outside the currently loaded history range appear when that range is available.
+
+The hook may run once per chunk. Use the timestamp bounds to select local rows for that chunk. Each return array accepts at most 256 items, including original rows. Duplicate local IDs are merged. After changing plugin storage, call `Mellowsgram.history.refresh()` to rebuild the history, including inserted and removed rows. The chat object's `refreshHistory()` also requests a rebuild. `chat.refresh()` without a message ID rebuilds history and updates visible rows. Refresh requests made inside a synchronous UI hook are ignored. Local rows do not expose Telegram's message context menu.
+
+With `media.local`, use `await Mellowsgram.media.pick(kind, {title})` to let the user select a file. Supported kinds are `photo`, `video`, `voice`, `videoNote` and `document`. Cancellation returns `null`. The returned record contains `token`, `kind`, `name`, `mimeType`, `size` (decimal bytes), and when available `width`, `height` and `duration` in seconds. File paths are never exposed to JavaScript.
+
+For generated files, `await Mellowsgram.media.create({kind, name, base64})` accepts raw base64. For larger files use `begin(kind, name)`, `append(stagingToken, base64Chunk)`, and `await finish(stagingToken)`. Each chunk must be independently encoded and at most 64 KiB after decoding. Call `cancel(stagingToken)` on failure. Files are limited to 1 GiB, with a 2 GiB and 256-file limit per plugin and a 4 GiB and 1024-file limit across plugins. Photos are limited to 16 megapixels and 8192 pixels per side. Failed imports return `null` on finish. `list()` returns the plugin's records and `remove(token)` deletes one. Resources persist across restarts and are removed when the plugin is uninstalled.
+
+Return `{...value, localMedia: token}` from `media.resolve` to replace a message's displayed media. See [the local history example](../examples/local-history.plugin) for adding notes and importing a photo.
 
 ```javascript
 const hook = Mellowsgram.hooks.add({

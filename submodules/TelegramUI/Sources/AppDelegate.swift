@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 import SwiftSignalKit
 import Display
 import TelegramCore
@@ -231,7 +232,25 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     )
 }
 
+private final class MellowsgramPluginMediaPickerDelegate: NSObject, UIDocumentPickerDelegate {
+    private let completion: (URL?) -> Void
+
+    init(completion: @escaping (URL?) -> Void) {
+        self.completion = completion
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        self.completion(urls.first)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        self.completion(nil)
+    }
+}
+
 @objc(AppDelegate) class AppDelegate: UIResponder, UIApplicationDelegate, PKPushRegistryDelegate, UNUserNotificationCenterDelegate, URLSessionDelegate, URLSessionTaskDelegate {
+    private var mellowsgramMediaPickers: [String: MellowsgramPluginMediaPickerDelegate] = [:]
+    private var mellowsgramPluginControllers: [String: UIViewController] = [:]
     @objc var window: UIWindow?
     var nativeWindow: (UIWindow & WindowHost)?
     var mainWindow: Window1!
@@ -1298,9 +1317,34 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             MellowsgramNetworkPluginHooks.install { direction, method, data, completion in
                 MellowsgramPluginManager.shared.intercept(direction: direction == .request ? .request : .response, method: method, data: data, completion: completion)
             }
-            MellowsgramPluginManager.shared.setUIHandler { [weak self] request, completion in
+            MellowsgramPluginManager.shared.setUIHandler { [weak self] request, complete in
                 guard let self else {
-                    completion(["cancelled": true])
+                    complete(["cancelled": true])
+                    return
+                }
+                let completion: (Any) -> Void = { [weak self] value in
+                    self?.mellowsgramPluginControllers.removeValue(forKey: request.id)
+                    self?.mellowsgramMediaPickers.removeValue(forKey: request.id)
+                    complete(value)
+                }
+                if request.kind == "media.pick" {
+                    let types: [UTType]
+                    switch request.placeholder {
+                    case "photo": types = [.image]
+                    case "video", "videoNote": types = [.movie]
+                    case "voice": types = [.audio]
+                    default: types = [.item]
+                    }
+                    let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+                    picker.title = request.title
+                    let delegate = MellowsgramPluginMediaPickerDelegate { [weak self] url in
+                        self?.mellowsgramMediaPickers.removeValue(forKey: request.id)
+                        if let url { completion(["fileURL": url]) } else { completion(["cancelled": true]) }
+                    }
+                    self.mellowsgramMediaPickers[request.id] = delegate
+                    self.mellowsgramPluginControllers[request.id] = picker
+                    picker.delegate = delegate
+                    self.mainWindow.presentNative(picker)
                     return
                 }
                 let alert: UIAlertController
@@ -1351,7 +1395,13 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     }
                     alert.addAction(UIAlertAction(title: "OK", style: .default, handler: { _ in completion(["confirmed": true]) }))
                 }
+                self.mellowsgramPluginControllers[request.id] = alert
                 self.mainWindow.presentNative(alert)
+            }
+            MellowsgramPluginManager.shared.setUICancelHandler { [weak self] id in
+                guard let self else { return }
+                self.mellowsgramMediaPickers.removeValue(forKey: id)
+                self.mellowsgramPluginControllers.removeValue(forKey: id)?.dismiss(animated: true)
             }
             self.mellowsgramPluginAccountsDisposable.set((sharedContext.activeAccountContexts |> deliverOnMainQueue).start(next: { _, contexts, _ in
                 let active = contexts.map { _, accountContext, _ in

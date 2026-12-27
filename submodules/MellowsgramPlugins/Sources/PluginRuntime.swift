@@ -19,6 +19,13 @@ import JavaScriptCore
     func nativeRelease(_ handle: String)
     func objectRequest(_ kind: String, _ options: String, _ callback: JSValue)
     func uiRequest(_ kind: String, _ payload: String, _ callback: JSValue)
+    func historyRefresh()
+    func mediaList() -> String
+    func mediaRemove(_ token: String) -> Bool
+    func mediaBegin(_ kind: String, _ name: String) -> String?
+    func mediaAppend(_ token: String, _ base64: String) -> Bool
+    func mediaFinish(_ token: String, _ callback: JSValue)
+    func mediaCancel(_ token: String) -> Bool
 }
 
 private final class MellowsgramPluginHost: NSObject, MellowsgramPluginHostExports {
@@ -45,9 +52,18 @@ private final class MellowsgramPluginHost: NSObject, MellowsgramPluginHostExport
     func nativeRelease(_ handle: String) { self.runtime?.nativeRelease(handle: handle) }
     func objectRequest(_ kind: String, _ options: String, _ callback: JSValue) { self.runtime?.objectRequest(kind: kind, options: options, callback: callback) }
     func uiRequest(_ kind: String, _ payload: String, _ callback: JSValue) { self.runtime?.uiRequest(kind: kind, payload: payload, callback: callback) }
+    func historyRefresh() { self.runtime?.historyRefresh() }
+    func mediaList() -> String { self.runtime?.mediaList() ?? "[]" }
+    func mediaRemove(_ token: String) -> Bool { self.runtime?.mediaRemove(token: token) ?? false }
+    func mediaBegin(_ kind: String, _ name: String) -> String? { self.runtime?.mediaBegin(kind: kind, name: name) }
+    func mediaAppend(_ token: String, _ base64: String) -> Bool { self.runtime?.mediaAppend(token: token, base64: base64) ?? false }
+    func mediaFinish(_ token: String, _ callback: JSValue) { self.runtime?.mediaFinish(token: token, callback: callback) }
+    func mediaCancel(_ token: String) -> Bool { self.runtime?.mediaCancel(token: token) ?? false }
 }
 
 final class MellowsgramPluginRuntime {
+    // Accessed only on the JavaScript queue.
+    private var uiHookDepth = 0
     private static let bootstrap = """
     (function () {
       'use strict';
@@ -60,6 +76,29 @@ final class MellowsgramPluginRuntime {
           set: (key, value) => __mellowsgramHost.storageSet(String(key), JSON.stringify(value))
         }),
         settings: Object.freeze({get: key => __mellowsgramHost.settingGet(String(key))}),
+        history: Object.freeze({refresh: () => __mellowsgramHost.historyRefresh()}),
+        media: Object.freeze({
+          pick: (kind, options = {}) => new Promise(resolve => __mellowsgramHost.uiRequest(
+            'media.pick', JSON.stringify({title: options.title || 'Choose a media file', placeholder: String(kind)}),
+            result => resolve(result && result.media ? result.media : null))),
+          list: () => JSON.parse(__mellowsgramHost.mediaList()),
+          remove: token => __mellowsgramHost.mediaRemove(String(token)),
+          begin: (kind, name) => __mellowsgramHost.mediaBegin(String(kind), String(name)),
+          append: (token, base64) => __mellowsgramHost.mediaAppend(String(token), String(base64)),
+          finish: token => new Promise(resolve => __mellowsgramHost.mediaFinish(String(token), resolve)),
+          cancel: token => __mellowsgramHost.mediaCancel(String(token)),
+          create: async ({kind, name, base64}) => {
+            const token = __mellowsgramHost.mediaBegin(String(kind), String(name));
+            if (!token) throw new Error('Cannot create local media');
+            try {
+              const data = String(base64);
+              for (let i = 0; i < data.length; i += 65536) {
+                if (!__mellowsgramHost.mediaAppend(token, data.slice(i, i + 65536))) throw new Error('Invalid media data');
+              }
+              return await new Promise(resolve => __mellowsgramHost.mediaFinish(token, resolve));
+            } finally { __mellowsgramHost.mediaCancel(token); }
+          }
+        }),
         network: Object.freeze({request: (url, options, callback) => __mellowsgramHost.networkRequest(String(url), JSON.stringify(options || {}), callback)}),
         hooks: Object.freeze({catalog: (options = {}) => JSON.parse(__mellowsgramHost.hookCatalog(String(options.query || ''), Number(options.offset || 0), Number(options.limit || 100))), add: spec => {
           spec = spec || {};
@@ -69,7 +108,7 @@ final class MellowsgramPluginRuntime {
             const name = String(spec.name);
             const selector = name.replace('.', '_');
             token = __mellowsgramHost.hookAdd('Mellowsgram.UI', selector, 'after', context => {
-              const value = spec.handler({name, value: context.result});
+              const value = spec.handler({name, value: context.result, context: context.args[1] || null});
               return value === undefined ? undefined : {result: value};
             });
           } else {
@@ -137,6 +176,7 @@ final class MellowsgramPluginRuntime {
         self.active = false
         self.stateLock.unlock()
         self.networkClient.cancel()
+        self.manager?.cancelStagedLocalMedia(pluginId: self.package.manifest.id)
         self.manager?.removeHooks(pluginId: self.package.manifest.id)
         self.queue.async { [weak self] in
             self?.callbacks.removeAll()
@@ -214,10 +254,95 @@ final class MellowsgramPluginRuntime {
         }
         let token = self.manager?.registerHook(pluginId: self.package.manifest.id, className: className, selector: selector, phase: phase) { [weak self] context in
             guard let self, self.isActive else { return .unchanged }
-            return self.invokeHookCallback(callback, context: context, phase: phase)
+            let decision = self.invokeHookCallback(callback, context: context, phase: phase)
+            guard className == MellowsgramPluginUIHook.className else { return decision }
+            return self.tagUIHookDecision(decision, selector: selector, previous: context.result)
         }
         if let token { self.hookTokens.insert(token) }
         return token
+    }
+
+    // Stamp new local entries and media references with the calling plugin's
+    // identity. Values supplied by JavaScript cannot select another plugin's files.
+    private func tagUIHookDecision(_ decision: MellowsgramPluginHookDecision, selector: String, previous: MellowsgramPluginNativeValue?) -> MellowsgramPluginHookDecision {
+        guard case let .result(value) = decision else { return decision }
+        let pluginId = self.package.manifest.id
+        if selector == MellowsgramPluginUIHook.historyProject.selector, case let .array(items) = value {
+            var known = Set<String>()
+            if case let .array(originals)? = previous {
+                for original in originals {
+                    if case let .dictionary(fields) = original,
+                       case let .string(owner)? = fields["$pluginId"], case let .string(id)? = fields["localId"] {
+                        known.insert(owner + ":" + id)
+                    }
+                }
+            }
+            return .result(.array(items.map { item in
+                guard case var .dictionary(fields) = item, fields["localId"] != nil else { return item }
+                if case let .string(owner)? = fields["$pluginId"], case let .string(id)? = fields["localId"],
+                   known.contains(owner + ":" + id) {
+                    return item
+                }
+                fields["$pluginId"] = .string(pluginId)
+                return .dictionary(fields)
+            }))
+        }
+        if selector == MellowsgramPluginUIHook.mediaResolve.selector, case var .dictionary(fields) = value,
+           case let .string(token)? = fields["localMedia"] {
+            if case let .dictionary(old)? = previous, old["localMedia"] == .string(token),
+               let owner = old["$mediaOwner"] {
+                fields["$mediaOwner"] = owner
+            } else {
+                fields["$mediaOwner"] = .string(pluginId)
+            }
+            return .result(.dictionary(fields))
+        }
+        return decision
+    }
+
+    fileprivate func historyRefresh() {
+        guard self.uiHookDepth == 0, self.hasPermission(.hooksMethods), self.hasPermission(.messagesRead) else { return }
+        self.manager?.requestHistoryProjectionRefresh()
+    }
+
+    fileprivate func mediaList() -> String {
+        guard self.hasPermission(.localMedia),
+              let items = self.manager?.listLocalMedia(pluginId: self.package.manifest.id),
+              let data = try? JSONSerialization.data(withJSONObject: items),
+              let json = String(data: data, encoding: .utf8) else { return "[]" }
+        return json
+    }
+
+    fileprivate func mediaRemove(token: String) -> Bool {
+        guard self.hasPermission(.localMedia) else { return false }
+        return self.manager?.removeLocalMedia(token: token, pluginId: self.package.manifest.id) ?? false
+    }
+
+    fileprivate func mediaBegin(kind: String, name: String) -> String? {
+        guard self.isActive, self.hasPermission(.localMedia) else { return nil }
+        return self.manager?.beginLocalMedia(kind: kind, name: name, pluginId: self.package.manifest.id)
+    }
+
+    fileprivate func mediaAppend(token: String, base64: String) -> Bool {
+        guard self.isActive, self.hasPermission(.localMedia) else { return false }
+        return self.manager?.appendLocalMedia(token: token, base64: base64, pluginId: self.package.manifest.id) ?? false
+    }
+
+    fileprivate func mediaCancel(token: String) -> Bool {
+        return self.manager?.cancelLocalMedia(token: token, pluginId: self.package.manifest.id) ?? false
+    }
+
+    fileprivate func mediaFinish(token: String, callback: JSValue) {
+        guard self.isActive, self.hasPermission(.localMedia), callback.isObject else { return }
+        Task {
+            let result = try? await self.manager?.finishLocalMedia(token: token, pluginId: self.package.manifest.id)
+            self.queue.async {
+                guard self.isActive else { return }
+                let response: Any = result.map { $0 as Any } ?? NSNull()
+                callback.call(withArguments: [response])
+                self.reportContextExceptionIfNeeded()
+            }
+        }
     }
 
     fileprivate func hookRemove(token: String) {
@@ -284,12 +409,16 @@ final class MellowsgramPluginRuntime {
     }
 
     fileprivate func uiRequest(kind: String, payload: String, callback: JSValue) {
-        let permission: MellowsgramPluginPermission = kind == "form" ? .uiCustom : .uiDialogs
+        let permission: MellowsgramPluginPermission = kind == "media.pick" ? .localMedia : (kind == "form" ? .uiCustom : .uiDialogs)
         guard self.hasPermission(permission), callback.isObject,
               let data = payload.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let title = object["title"] as? String, !title.isEmpty, title.count <= 120 else {
             callback.call(withArguments: [["error": "UI permission or payload rejected"]])
+            return
+        }
+        if kind == "media.pick" && !["photo", "video", "voice", "videoNote", "document"].contains(object["placeholder"] as? String ?? "") {
+            callback.call(withArguments: [["error": "Unsupported media kind"]])
             return
         }
         let request = MellowsgramPluginUIRequest(
@@ -304,6 +433,22 @@ final class MellowsgramPluginRuntime {
         let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, phase: "native.ui." + kind)
         self.manager?.presentUI(request) { [weak self] result in
             guard let self else { return }
+            if kind == "media.pick", let fields = result as? [String: Any], let url = fields["fileURL"] as? URL,
+               let mediaKind = request.placeholder {
+                let scoped = url.startAccessingSecurityScopedResource()
+                Task {
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    let imported = try? await self.manager?.importLocalMedia(url, kind: mediaKind, pluginId: self.package.manifest.id)
+                    self.queue.async {
+                        guard self.isActive else { return }
+                        let response: Any = imported.map { $0 as Any } ?? NSNull()
+                        callback.call(withArguments: [["media": response]])
+                        self.manager?.endExecution(executionId)
+                        self.reportContextExceptionIfNeeded()
+                    }
+                }
+                return
+            }
             self.queue.async {
                 guard self.isActive else { return }
                 callback.call(withArguments: [result])
@@ -406,6 +551,10 @@ final class MellowsgramPluginRuntime {
         ]
         let invoke: () -> MellowsgramPluginHookDecision = {
             guard self.isActive else { return .unchanged }
+            if context.className == MellowsgramPluginUIHook.className { self.uiHookDepth += 1 }
+            defer {
+                if context.className == MellowsgramPluginUIHook.className { self.uiHookDepth -= 1 }
+            }
             let executionId = self.manager?.beginExecution(pluginId: self.package.manifest.id, hookClass: context.className, hookSelector: context.selector, phase: "hook.\(phase.rawValue)")
             let value = callback.call(withArguments: [payload])
             let decision = self.decodeHookDecision(value, phase: phase)

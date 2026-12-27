@@ -374,7 +374,7 @@ func chatHistoryEntriesForView(
     }
 
     mellowsgramPluginChatLifecycle("update", peerId: location.peerId, threadId: location.threadId)
-    loop: for entry in mellowsgramProjectHistory(view.entries) {
+    loop: for entry in mellowsgramProjectHistory(view, peerId: location.peerId, threadId: location.threadId, allowLocal: subject == nil && !isMusicPlaylist) {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         if mellowsgramIgnoreAutoremoveTimers {
             message = engineMellowsgramMessageBypassingAutoremoveTimers(message)
