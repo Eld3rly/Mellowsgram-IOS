@@ -10,5 +10,9 @@ swift_library(
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/CrashReporting:CrashReporting",
     ],
-    visibility = ["//submodules/SettingsUI:__pkg__", "//submodules/TelegramUI:__pkg__"],
+    visibility = [
+        "//submodules/SettingsUI:__pkg__",
+        "//submodules/TelegramUI:__pkg__",
+        "//submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode:__pkg__",
+    ],
 )
