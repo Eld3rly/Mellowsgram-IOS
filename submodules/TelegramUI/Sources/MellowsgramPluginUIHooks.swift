@@ -147,10 +147,10 @@ func mellowsgramProjectMessageActions(_ actions: [ContextMenuItem], messageId: M
             let original = actions[index]
             if case let .action(action) = original, let title, title != action.text {
                 result.append(.action(ContextMenuActionItem(
-                    id: action.id, text: title, entities: action.entities, entityFiles: action.entityFiles,
+                    id: action.id, text: title, entities: [], entityFiles: [:],
                     enableEntityAnimations: action.enableEntityAnimations, textColor: action.textColor,
                     textLayout: action.textLayout, customTextInsets: action.customTextInsets, textFont: action.textFont,
-                    parseMarkdown: action.parseMarkdown, badge: action.badge, icon: action.icon,
+                    parseMarkdown: false, badge: action.badge, icon: action.icon,
                     additionalLeftIcon: action.additionalLeftIcon, iconSource: action.iconSource,
                     iconPosition: action.iconPosition, animationName: action.animationName,
                     iconAnimation: action.iconAnimation, textIcon: action.textIcon, textLinkAction: action.textLinkAction,
