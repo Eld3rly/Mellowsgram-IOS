@@ -140,7 +140,7 @@ Use `Mellowsgram.hooks.add({name, handler})` with `hooks.methods` and `messages.
 
 | Name | Value and behavior |
 | --- | --- |
-| `history.project` | Array of `{key, text, timestamp, authorId, incoming}`. Return a subset or reorder the entries using their keys. Processing is in chunks of 128, so reordering is limited to a chunk. |
+| `history.project` | Array of `{key, text, timestamp, authorId, incoming}`. Return a subset using the original keys. The client preserves chronological order for its history list. Processing is in chunks of 128. |
 | `message.render` | Scoped `EngineMessage` snapshot. Return a modified snapshot with its `$ref` intact. The same field and validation rules as the Swift message bridge apply. |
 | `message.status` | `{messageKey, status, dateText}`. Change the displayed date or outgoing status to `sent`, `read`, `sending` or `failed`. Incoming status remains incoming. |
 | `message.actions` | Array of `{id, title}` descriptors. Keep, reorder, rename or omit native entries. Append `{id: "plugin:your.id.action", title, icon}` for a new action. Listen for `message.action` with `{id, messageKey}`. Events are delivered to plugins with message and menu permission, so use a unique ID. |

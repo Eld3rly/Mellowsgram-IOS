@@ -15,8 +15,8 @@ private func pluginMessageKey(_ id: MessageId) -> String {
 func mellowsgramProjectHistory(_ entries: [MessageHistoryEntry]) -> [MessageHistoryEntry] {
     let manager = MellowsgramPluginManager.shared
     guard !entries.isEmpty, manager.hasUIHook(.historyProject) else { return entries }
-    // The bridge limits arrays to 256 elements. Preserve the order of the
-    // chunks, and allow each plugin to filter or reorder within each chunk.
+    // The bridge limits arrays to 256 elements. History entries must remain
+    // sorted for the list diff, so plugins can only select entries here.
     var result: [MessageHistoryEntry] = []
     for start in stride(from: 0, to: entries.count, by: 128) {
         let chunk = Array(entries[start ..< min(start + 128, entries.count)])
@@ -34,7 +34,6 @@ func mellowsgramProjectHistory(_ entries: [MessageHistoryEntry]) -> [MessageHist
         guard case let .array(items) = value else { result.append(contentsOf: chunk); continue }
         let byKey = Dictionary(chunk.map { (pluginMessageKey($0.message.id), $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()
-        var projected: [MessageHistoryEntry] = []
         var valid = true
         for item in items {
             let key: String?
@@ -44,10 +43,9 @@ func mellowsgramProjectHistory(_ entries: [MessageHistoryEntry]) -> [MessageHist
                 if case let .string(value)? = fields["key"] { key = value } else { key = nil }
             default: key = nil
             }
-            guard let key, let entry = byKey[key], seen.insert(key).inserted else { valid = false; break }
-            projected.append(entry)
+            guard let key, byKey[key] != nil, seen.insert(key).inserted else { valid = false; break }
         }
-        result.append(contentsOf: valid ? projected : chunk)
+        result.append(contentsOf: valid ? chunk.filter { seen.contains(pluginMessageKey($0.message.id)) } : chunk)
     }
     return result
 }
