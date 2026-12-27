@@ -1092,6 +1092,7 @@ public final class ChatMessageInteractiveFileNode: ASDisplayNode {
                     }
                     
                     statusSuggestedWidthAndContinue = statusLayout(ChatMessageDateAndStatusNode.Arguments(
+                        messageId: arguments.message.id,
                         context: arguments.context,
                         presentationData: arguments.presentationData,
                         edited: edited && !arguments.presentationData.isPreview,

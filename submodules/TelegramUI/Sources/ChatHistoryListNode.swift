@@ -1,4 +1,5 @@
 import Foundation
+import MellowsgramPlugins
 import UIKit
 import SwiftSignalKit
 import Display
@@ -2225,7 +2226,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         }
         let mellowsgramSettingsSignal = mellowsgramSettings(engine: self.context.engine)
 
-        let promises = combineLatest(
+        let basePromises = combineLatest(
             self.historyAppearsClearedPromise.get(),
             self.pendingUnpinnedAllMessagesPromise.get(),
             self.pendingRemovedMessagesPromise.get(),
@@ -2236,6 +2237,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             mellowsgramArchiveRecordsSignal,
             mellowsgramSettingsSignal
         )
+        // Reproject the current history when a UI hook is installed or removed.
+        let promises = combineLatest(basePromises, MellowsgramPluginManager.shared.uiHooksChanged)
+        |> map { values in values.0 }
         
         let contentSettings = self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ContentSettings())
         

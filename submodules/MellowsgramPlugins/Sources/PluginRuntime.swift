@@ -63,7 +63,18 @@ final class MellowsgramPluginRuntime {
         network: Object.freeze({request: (url, options, callback) => __mellowsgramHost.networkRequest(String(url), JSON.stringify(options || {}), callback)}),
         hooks: Object.freeze({catalog: (options = {}) => JSON.parse(__mellowsgramHost.hookCatalog(String(options.query || ''), Number(options.offset || 0), Number(options.limit || 100))), add: spec => {
           spec = spec || {};
-          const token = __mellowsgramHost.hookAdd(String(spec.className || ''), String(spec.selector || ''), String(spec.phase || 'before'), spec.handler);
+          let token;
+          if (spec.name) {
+            if (typeof spec.handler !== 'function') throw new Error('Hook handler must be a function');
+            const name = String(spec.name);
+            const selector = name.replace('.', '_');
+            token = __mellowsgramHost.hookAdd('Mellowsgram.UI', selector, 'after', context => {
+              const value = spec.handler({name, value: context.result});
+              return value === undefined ? undefined : {result: value};
+            });
+          } else {
+            token = __mellowsgramHost.hookAdd(String(spec.className || ''), String(spec.selector || ''), String(spec.phase || 'before'), spec.handler);
+          }
           if (!token) throw new Error('Hook registration rejected');
           return Object.freeze({remove: () => __mellowsgramHost.hookRemove(String(token))});
         }}),
@@ -170,7 +181,8 @@ final class MellowsgramPluginRuntime {
     fileprivate func register(event: String, callback: JSValue) {
         let allowed: Bool
         if event.hasPrefix("message.") {
-            allowed = self.hasPermission(.messagesRead) && ["message.added", "message.edited", "message.deleted"].contains(event)
+            allowed = self.hasPermission(.messagesRead) && (["message.added", "message.edited", "message.deleted"].contains(event)
+                || (event == "message.action" && self.hasPermission(.menu)))
         } else if event.hasPrefix("menu.") {
             allowed = self.hasPermission(.menu)
         } else if event == "mtproto.request" || event == "mtproto.response" {
@@ -189,6 +201,11 @@ final class MellowsgramPluginRuntime {
               className.range(of: #"\A[A-Za-z_][A-Za-z0-9_.]{0,127}\z"#, options: .regularExpression) != nil,
               selector.range(of: #"\A[A-Za-z_][A-Za-z0-9_:]{0,127}\z"#, options: .regularExpression) != nil,
               let phase = MellowsgramPluginHookPhase(rawValue: rawPhase) else { return nil }
+        if className == MellowsgramPluginUIHook.className {
+            guard phase == .after, let hook = MellowsgramPluginUIHook.from(selector: selector),
+                  self.hasPermission(.messagesRead),
+                  hook != .messageActions || self.hasPermission(.menu) else { return nil }
+        }
         if className.hasPrefix("TelegramUI.") {
             guard self.hasPermission(.nativeFullAccess),
                   let descriptor = self.manager?.swiftHookDescriptor(className: className, selector: selector),

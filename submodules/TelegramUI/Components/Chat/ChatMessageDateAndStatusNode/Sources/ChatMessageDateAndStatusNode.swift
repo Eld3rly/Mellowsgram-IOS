@@ -1,4 +1,5 @@
 import Foundation
+import MellowsgramPlugins
 import UIKit
 import AsyncDisplayKit
 import TelegramCore
@@ -247,6 +248,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
     }
     
     public struct Arguments {
+        var messageId: EngineMessage.Id?
         var context: AccountContext
         var presentationData: ChatPresentationData
         var edited: Bool
@@ -274,6 +276,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
         var animationRenderer: MultiAnimationRenderer
         
         public init(
+            messageId: EngineMessage.Id? = nil,
             context: AccountContext,
             presentationData: ChatPresentationData,
             edited: Bool,
@@ -300,6 +303,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             animationCache: AnimationCache,
             animationRenderer: MultiAnimationRenderer
         ) {
+            self.messageId = messageId
             self.context = context
             self.presentationData = presentationData
             self.edited = edited
@@ -411,6 +415,47 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
         let reactionButtonsContainer = self.reactionButtonsContainer
         
         return { [weak self] arguments in
+            var arguments = arguments
+            let plugins = MellowsgramPluginManager.shared
+            if plugins.hasUIHook(.messageStatus) {
+                let status: String
+                switch arguments.type {
+                case .BubbleIncoming, .ImageIncoming, .FreeIncoming: status = "incoming"
+                case let .BubbleOutgoing(value), let .ImageOutgoing(value), let .FreeOutgoing(value):
+                    switch value {
+                    case .Sent(true): status = "read"
+                    case .Sent(false): status = "sent"
+                    case .Sending: status = "sending"
+                    case .Failed: status = "failed"
+                    }
+                }
+                let key = arguments.messageId.map { "\($0.peerId.toInt64()):\($0.namespace):\($0.id)" }
+                let value = plugins.applyUIHook(.messageStatus, value: .dictionary([
+                    "messageKey": key.map(MellowsgramPluginNativeValue.string) ?? .null,
+                    "status": .string(status), "dateText": .string(arguments.dateText)
+                ]))
+                if case let .dictionary(fields) = value {
+                    if case let .string(text)? = fields["dateText"] { arguments.dateText = text }
+                    if case let .string(updated)? = fields["status"], status != "incoming" {
+                        let replacement: ChatMessageDateAndStatusOutgoingType?
+                        switch updated {
+                        case "read": replacement = .Sent(read: true)
+                        case "sent": replacement = .Sent(read: false)
+                        case "sending": replacement = .Sending
+                        case "failed": replacement = .Failed
+                        default: replacement = nil
+                        }
+                        if let replacement {
+                            switch arguments.type {
+                            case .BubbleOutgoing: arguments.type = .BubbleOutgoing(replacement)
+                            case .ImageOutgoing: arguments.type = .ImageOutgoing(replacement)
+                            case .FreeOutgoing: arguments.type = .FreeOutgoing(replacement)
+                            default: break
+                            }
+                        }
+                    }
+                }
+            }
             let dateColor: UIColor
             var backgroundImage: UIImage?
             var blurredBackgroundColor: (UIColor, Bool)?

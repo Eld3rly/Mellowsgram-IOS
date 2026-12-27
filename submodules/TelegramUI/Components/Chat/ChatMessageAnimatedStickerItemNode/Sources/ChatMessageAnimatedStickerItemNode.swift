@@ -1234,6 +1234,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
             let messageEffect = item.message.messageEffect(availableMessageEffects: item.associatedData.availableMessageEffects)
             
             let statusSuggestedWidthAndContinue = makeDateAndStatusLayout(ChatMessageDateAndStatusNode.Arguments(
+                messageId: item.message.id,
                 context: item.context,
                 presentationData: item.presentationData,
                 edited: edited,

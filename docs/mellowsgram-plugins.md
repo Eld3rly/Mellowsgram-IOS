@@ -134,6 +134,31 @@ Generated Swift hooks require both the separately approved `native.fullAccess` p
 
 The generator covers concrete member functions, including overrides and async, throwing, generic, callback, and `inout` signatures. The catalog exposes `argumentLabels`, `mutableArguments`, `canReplaceResult`, and `requiresMessageRead` alongside the types. Unsupported values and callbacks appear as `null` and pass through unchanged. Variadic, autoclosure, actor-isolated, and some ownership-sensitive signatures are skipped. Invalid replacements fall back to the original typed value. Hooks execute in plugin ID order and registration order within a plugin. A replacement must return `{result: value}`.
 
+### Named chat UI hooks
+
+Use `Mellowsgram.hooks.add({name, handler})` with `hooks.methods` and `messages.read`. `message.actions` also requires `ui.menu`. These hooks change the local presentation. They do not edit the server or database. The handler receives `{name, value}`. Return a replacement value or `undefined` to leave it unchanged. The returned handle has `remove()`.
+
+| Name | Value and behavior |
+| --- | --- |
+| `history.project` | Array of `{key, text, timestamp, authorId, incoming}`. Return a subset or reorder the entries using their keys. Processing is in chunks of 128, so reordering is limited to a chunk. |
+| `message.render` | Scoped `EngineMessage` snapshot. Return a modified snapshot with its `$ref` intact. The same field and validation rules as the Swift message bridge apply. |
+| `message.status` | `{messageKey, status, dateText}`. Change the displayed date or outgoing status to `sent`, `read`, `sending` or `failed`. Incoming status remains incoming. |
+| `message.actions` | Array of `{id, title}` descriptors. Keep, reorder, rename or omit native entries. Append `{id: "plugin:your.id.action", title, icon}` for a new action. Listen for `message.action` with `{id, messageKey}`. Events are delivered to plugins with message and menu permission, so use a unique ID. |
+| `chat.lifecycle` | Observational `{phase, peerId, threadId}`. Phases are `open`, `update` and `close`. Updates can occur more than once during history layout. Returned values are ignored. |
+| `media.resolve` | `{messageKey, media}` with scoped media snapshots. Return a reordered or edited `media` array, or `imageBytes: {$bytes: "base64"}` to display a local image. Image data is limited to 64 KiB and 4096 pixels per side. Invalid replacements are ignored. |
+
+A message key is a string in `peerId:namespace:id` format. Peer and thread IDs are decimal strings. Scoped references are valid only during the callback. UI hooks can run frequently, so keep handlers short. See [the complete example](../examples/ui-hooks.plugin).
+
+```javascript
+const hook = Mellowsgram.hooks.add({
+  name: "message.render",
+  handler: ({value}) => value.text.startsWith("[draft]")
+    ? {...value, text: value.text.slice(7)}
+    : undefined
+});
+// hook.remove();
+```
+
 ### Swift values
 
 Hooks expose typed snapshots for messages, all peer kinds, media, common message attributes, rendered peers, presence, reply quotes, and files. Optional values, arrays, and string-keyed dictionaries are supported. Other concrete Codable value types use a scoped JSON projection when possible. Non-Codable values and classes without an adapter remain opaque references that can be passed back unchanged. The catalog's `mutableArguments` and `canReplaceResult` indicate whether the wrapper accepts a replacement. They do not guarantee that every field of a value can be edited.

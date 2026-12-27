@@ -7822,6 +7822,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        mellowsgramPluginChatLifecycle("open", peerId: self.chatLocation.peerId, threadId: self.chatLocation.threadId)
         self.forwardSideListAppearance(.didAppear, animated: animated)
         self.prewarmSideListPanel()
         // The chat's unread counters are on screen again: asked again if it was away.
@@ -8284,6 +8285,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        mellowsgramPluginChatLifecycle("close", peerId: self.chatLocation.peerId, threadId: self.chatLocation.threadId)
         MellowsgramPluginManager.shared.clearObjectProvider(owner: self)
         self.forwardSideListAppearance(.willDisappear, animated: animated)
 

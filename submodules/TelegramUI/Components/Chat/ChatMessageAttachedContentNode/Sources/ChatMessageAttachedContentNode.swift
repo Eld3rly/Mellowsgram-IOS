@@ -772,6 +772,7 @@ public final class ChatMessageAttachedContentNode: ASDisplayNode {
                     case .None, .Neighbour(_, .footer, _):
                         if message.adAttribute == nil {
                             let statusLayoutAndContinueValue = makeStatusLayout(ChatMessageDateAndStatusNode.Arguments(
+                                messageId: message.id,
                                 context: context,
                                 presentationData: presentationData,
                                 edited: edited && !isPreview,

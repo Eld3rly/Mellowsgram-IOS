@@ -705,6 +705,7 @@ public class ChatMessageStickerItemNode: ChatMessageItemView {
             }
             
             let statusSuggestedWidthAndContinue = makeDateAndStatusLayout(ChatMessageDateAndStatusNode.Arguments(
+                messageId: item.message.id,
                 context: item.context,
                 presentationData: item.presentationData,
                 edited: edited,

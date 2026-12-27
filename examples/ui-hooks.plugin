@@ -1,0 +1,56 @@
+/* mellowsgram-plugin
+{
+  "id": "example.uihooks",
+  "name": "UI Hooks Example",
+  "version": "1.0.0",
+  "apiVersion": 3,
+  "description": "Examples of local history, message and chat hooks.",
+  "permissions": ["hooks.methods", "messages.read", "ui.menu"]
+}
+*/
+
+Mellowsgram.hooks.add({
+  name: "history.project",
+  handler: ({value}) => value.filter(message => !message.text.startsWith("[hide]"))
+});
+
+Mellowsgram.hooks.add({
+  name: "message.render",
+  handler: ({value}) => value.text.startsWith("[preview]")
+    ? {...value, text: value.text.slice(9)}
+    : undefined
+});
+
+Mellowsgram.hooks.add({
+  name: "message.status",
+  handler: ({value}) => value.status === "sent"
+    ? {...value, status: "read"}
+    : undefined
+});
+
+Mellowsgram.hooks.add({
+  name: "message.actions",
+  handler: ({value}) => [...value, {
+    id: "plugin:example.uihooks.inspect", title: "Inspect message", icon: "info.circle"
+  }]
+});
+
+Mellowsgram.on("message.action", ({id, messageKey}) => {
+  if (id === "plugin:example.uihooks.inspect") {
+    Mellowsgram.log("Message: " + messageKey);
+  }
+});
+
+Mellowsgram.hooks.add({
+  name: "chat.lifecycle",
+  handler: ({value}) => { if (value.phase !== "update") Mellowsgram.log(value.phase + ": " + value.peerId); }
+});
+
+Mellowsgram.hooks.add({
+  name: "media.resolve",
+  handler: ({value}) => {
+    // Return {...value, imageBytes: {$bytes: "BASE64_IMAGE"}} to replace
+    // this message's displayed media with a local image.
+    return undefined;
+  }
+});

@@ -91,6 +91,11 @@ public final class MellowsgramPluginManager {
     private var objectProviderOwner: ObjectIdentifier?
     private var objectProvider: ((String, [String: String]) -> MellowsgramPluginProvidedObject?)?
     private let snapshotsPromise = ValuePromise<[MellowsgramPluginSnapshot]>([], ignoreRepeated: false)
+    private let uiHooksChangedPromise = ValuePromise<Int>(0, ignoreRepeated: false)
+
+    public var uiHooksChanged: Signal<Int, NoError> {
+        return self.uiHooksChangedPromise.get()
+    }
     private let safetyPromise: ValuePromise<MellowsgramPluginSafetyState>
     let safetyCoordinator: MellowsgramPluginSafetyCoordinator
     let nativeBroker = MellowsgramPluginNativeBroker()
@@ -359,15 +364,32 @@ public final class MellowsgramPluginManager {
     @discardableResult
     func registerHook(pluginId: String, className: String, selector: String, phase: MellowsgramPluginHookPhase, handler: @escaping MellowsgramPluginHookRegistry.Handler) -> String? {
         guard self.permissionAllowed(pluginId: pluginId, permission: .hooksMethods), !self.safetyCoordinator.current.safeModeEnabled else { return nil }
-        return self.hookRegistry.register(pluginId: pluginId, className: className, selector: selector, phase: phase, handler: handler)
+        let token = self.hookRegistry.register(pluginId: pluginId, className: className, selector: selector, phase: phase, handler: handler)
+        if className == MellowsgramPluginUIHook.className {
+            self.uiHooksChangedPromise.set(0)
+        }
+        return token
     }
 
     func removeHook(token: String) {
         self.hookRegistry.remove(token)
+        self.uiHooksChangedPromise.set(0)
     }
 
     func removeHooks(pluginId: String) {
         self.hookRegistry.removeAll(pluginId: pluginId)
+        self.uiHooksChangedPromise.set(0)
+    }
+
+    public func hasUIHook(_ hook: MellowsgramPluginUIHook) -> Bool {
+        return !self.safetyCoordinator.current.safeModeEnabled
+            && self.hookRegistry.hasHooks(className: MellowsgramPluginUIHook.className, selector: hook.selector)
+    }
+
+    /// The caller validates the returned value against its presentation model.
+    public func applyUIHook(_ hook: MellowsgramPluginUIHook, value: MellowsgramPluginNativeValue) -> MellowsgramPluginNativeValue {
+        guard self.hasUIHook(hook) else { return value }
+        return self.invokeHook(className: MellowsgramPluginUIHook.className, selector: hook.selector, arguments: [value]) { $0.first } ?? value
     }
 
     /// Stable Swift hook points call this wrapper instead of exposing arbitrary
@@ -628,6 +650,16 @@ public final class MellowsgramPluginManager {
             return true
         } catch {
             return false
+        }
+    }
+
+    public func emitMessageAction(id: String, messageKey: String) {
+        self.lock.lock()
+        let runtimes = Array(self.runtimes.values)
+        self.lock.unlock()
+        let payload = ["id": id, "messageKey": messageKey]
+        for runtime in runtimes where runtime.hasPermission(.messagesRead) && runtime.hasPermission(.menu) {
+            runtime.emit("message.action", payload: payload)
         }
     }
 

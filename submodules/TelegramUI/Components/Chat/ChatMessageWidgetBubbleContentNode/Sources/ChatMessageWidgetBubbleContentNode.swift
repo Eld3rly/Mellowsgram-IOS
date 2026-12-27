@@ -428,6 +428,7 @@ public final class ChatMessageWidgetBubbleContentNode: ChatMessageBubbleContentN
                     }
                     let dateText = stringForMessageTimestampStatus(context: item.context, message: EngineMessage(item.message), dateTimeFormat: item.presentationData.dateTimeFormat, nameDisplayOrder: item.presentationData.nameDisplayOrder, strings: item.presentationData.strings, format: item.presentationData.isPreview ? .full : .regular, associatedData: item.associatedData)
                     let statusSuggestedWidthAndContinue = statusLayout(ChatMessageDateAndStatusNode.Arguments(
+                        messageId: item.message.id,
                         context: item.context,
                         presentationData: item.presentationData,
                         edited: edited,

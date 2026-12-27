@@ -19,6 +19,7 @@ swift_library(
         "//submodules/TelegramUIPreferences",
         "//submodules/TelegramPresentationData",
         "//submodules/AccountContext",
+        "//submodules/MellowsgramPlugins:MellowsgramPlugins",
         "//submodules/AppBundle",
         "//submodules/TelegramStringFormatting",
         "//submodules/TextFormat",

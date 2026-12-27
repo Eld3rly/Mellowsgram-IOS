@@ -373,7 +373,8 @@ func chatHistoryEntriesForView(
         projectedMellowsgramMessageIds.insert(message.id)
     }
 
-    loop: for entry in view.entries {
+    mellowsgramPluginChatLifecycle("update", peerId: location.peerId, threadId: location.threadId)
+    loop: for entry in mellowsgramProjectHistory(view.entries) {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         if mellowsgramIgnoreAutoremoveTimers {
             message = engineMellowsgramMessageBypassingAutoremoveTimers(message)
@@ -412,6 +413,7 @@ func chatHistoryEntriesForView(
             }
         }
         
+        message = mellowsgramProjectMessage(message, context: context)
         if case let .replyThread(replyThreadMessage) = location, replyThreadMessage.isForumPost {
             if isUndisplayedForumTopicRoot(message, location: location, additionalData: view.additionalData) {
                 continue loop

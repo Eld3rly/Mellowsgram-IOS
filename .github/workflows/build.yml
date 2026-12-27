@@ -160,6 +160,8 @@ jobs:
             submodules/SettingsUI/Sources/MellowsgramPluginsController.swift \
             submodules/TelegramCore/Sources/Network/NetworkRequestGate.swift \
             submodules/TelegramUI/Sources/OpenChatMessage.swift \
+            submodules/TelegramUI/Sources/MellowsgramPluginUIHooks.swift \
+            submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/ChatMessageDateAndStatusNode.swift \
             submodules/TelegramUI/Sources/ChatHistoryEntriesForView.swift \
             submodules/TelegramUI/Components/Chat/ChatMessageAttachedContentNode/Sources/ChatMessageAttachedContentNode.swift \
             submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift \

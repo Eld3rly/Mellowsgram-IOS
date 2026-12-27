@@ -3074,7 +3074,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        return ContextController.Items(content: .list(actions), tip: nil)
+        return ContextController.Items(content: .list(mellowsgramProjectMessageActions(actions, messageId: message.id)), tip: nil)
     }
 }
 

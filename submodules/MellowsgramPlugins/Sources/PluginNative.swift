@@ -61,6 +61,11 @@ public enum MellowsgramPluginValueCodec {
             return .array(try value.map { try self.decode($0, depth: depth + 1) })
         }
         if let value = value as? [AnyHashable: Any] {
+            if value.count == 1, let encoded = value["$bytes"] as? String {
+                guard encoded.utf8.count <= 87_384, let data = Data(base64Encoded: encoded),
+                      data.count <= 64 * 1024 else { throw MellowsgramPluginNativeError.unsupportedValue }
+                return .bytes(data)
+            }
             guard value.count <= 256 else { throw MellowsgramPluginNativeError.unsupportedValue }
             var result: [String: MellowsgramPluginNativeValue] = [:]
             for (key, item) in value {
@@ -93,6 +98,23 @@ public enum MellowsgramPluginValueCodec {
 
     public static func jsValue(_ value: MellowsgramPluginNativeValue, context: JSContext) -> JSValue {
         return JSValue(object: self.object(value), in: context)
+    }
+}
+
+/// Stable UI hook names. These operate on local presentation values only.
+public enum MellowsgramPluginUIHook: String, CaseIterable {
+    case historyProject = "history.project"
+    case messageRender = "message.render"
+    case messageStatus = "message.status"
+    case messageActions = "message.actions"
+    case chatLifecycle = "chat.lifecycle"
+    case mediaResolve = "media.resolve"
+
+    public var selector: String { self.rawValue.replacingOccurrences(of: ".", with: "_") }
+    public static let className = "Mellowsgram.UI"
+
+    static func from(selector: String) -> Self? {
+        return self.allCases.first { $0.selector == selector }
     }
 }
 
